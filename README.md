@@ -1,17 +1,31 @@
-# board_planner
+# Vibe Desc
 
-A new Flutter project.
+**Vibe Desc** — локальное приложение для заметок, планирования и визуальной организации информации.
 
-## Getting Started
+Приложение объединяет бесконечное рабочее полотно, карточки, группы, смысловые связи и таймлайн задач. Основные данные хранятся локально, а синхронизация между устройствами работает через локальную сеть.
 
-This project is a starting point for a Flutter application.
+## Возможности
 
-A few resources to get you started if this is your first Flutter project:
+- Бесконечное полотно с карточками и вложенными группами.
+- Направленные связи между карточками.
+- Поиск, фильтрация, мини-карта и горячие клавиши.
+- Таймлайн задач со сроками выполнения.
+- Локальная синхронизация Windows и Android по сети.
+- Lua-редактор и собственное 3D-превью на desktop.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Технологии
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Flutter 3.50.3, Dart 3.14.3, Material 3.
+
+## Запуск
+
+```bash
+flutter pub get
+flutter run
+```
+
+Для сборки Android APK:
+
+```bash
+flutter build apk --release
+```
