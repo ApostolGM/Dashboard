@@ -1,11 +1,11 @@
 {
-    "name": "board_planner",
-    "short_name": "board_planner",
+    "name": "Vibe Desc",
+    "short_name": "Vibe Desc",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Локальное приложение для заметок, планирования и визуальной организации информации.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
