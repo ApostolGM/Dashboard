@@ -37,5 +37,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: board-planner-apk
+          name: vibe-desc-apk
           path: build/app/outputs/flutter-apk/app-release.apk
