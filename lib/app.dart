@@ -16,7 +16,7 @@ class BoardApp extends StatelessWidget {
     );
 
     return MaterialApp(
-      title: 'Дощечко',
+      title: 'Vibe Desc',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
