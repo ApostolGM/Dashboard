@@ -35,6 +35,11 @@ class BoardScreen extends StatefulWidget {
 class _BoardScreenState extends State<BoardScreen> {
   final BoardState state = BoardState();
   final TransformationController _tc = TransformationController();
+  final GlobalKey _boardViewportKey = GlobalKey();
+  Offset _canvasOrigin = Offset.zero;
+  Size _canvasSize = const Size(20000, 20000);
+  static const double _canvasPadding = 2048;
+  static const double _canvasChunk = 4096;
   SyncStatus _syncStatus = SyncStatus.idle;
   bool _centered = false;
   String? _dropTargetId;
@@ -84,7 +89,65 @@ class _BoardScreenState extends State<BoardScreen> {
     }
   }
 
-  void _onState() => setState(() {});
+  void _onState() {
+    _updateCanvasGeometry();
+    setState(() {});
+  }
+
+  /// Keep every visible node inside the actual RenderBox bounds used by
+  /// InteractiveViewer hit testing. Stored node coordinates remain in world
+  /// space; only their position inside the finite scene is offset.
+  void _updateCanvasGeometry() {
+    var minX = 0.0;
+    var minY = 0.0;
+    var maxX = 20000.0;
+    var maxY = 20000.0;
+
+    for (final node in state.visibleNodes) {
+      final nodeSize = state.nodeSizes[node.id] ?? const Size(250, 240);
+      minX = math.min(minX, node.x);
+      minY = math.min(minY, node.y);
+      maxX = math.max(maxX, node.x + nodeSize.width);
+      maxY = math.max(maxY, node.y + nodeSize.height);
+    }
+
+    minX = ((minX - _canvasPadding) / _canvasChunk).floor() * _canvasChunk;
+    minY = ((minY - _canvasPadding) / _canvasChunk).floor() * _canvasChunk;
+    maxX = ((maxX + _canvasPadding) / _canvasChunk).ceil() * _canvasChunk;
+    maxY = ((maxY + _canvasPadding) / _canvasChunk).ceil() * _canvasChunk;
+
+    final nextOrigin = Offset(minX, minY);
+    final nextSize = Size(maxX - minX, maxY - minY);
+    if (nextOrigin == _canvasOrigin && nextSize == _canvasSize) return;
+
+    final previousOrigin = _canvasOrigin;
+    _canvasOrigin = nextOrigin;
+    _canvasSize = nextSize;
+
+    // Preserve screen positions when the local scene origin changes.
+    final scale = _tc.value.getMaxScaleOnAxis();
+    final translation = _tc.value.getTranslation();
+    _tc.value = Matrix4.identity()
+      ..translateByDouble(
+        translation.x + (nextOrigin.dx - previousOrigin.dx) * scale,
+        translation.y + (nextOrigin.dy - previousOrigin.dy) * scale,
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  Offset _globalToWorld(Offset globalPosition) {
+    final viewport = _boardViewportKey.currentContext?.findRenderObject();
+    if (viewport is RenderBox) {
+      return _tc.toScene(viewport.globalToLocal(globalPosition)) + _canvasOrigin;
+    }
+    return MatrixUtils.transformPoint(
+          Matrix4.inverted(_tc.value),
+          globalPosition,
+        ) +
+        _canvasOrigin;
+  }
 
   void _onTc() {
     final m = _tc.value;
@@ -212,8 +275,8 @@ class _BoardScreenState extends State<BoardScreen> {
         .clamp(0.1, 1.5);
     final cx = (minX + maxX) / 2;
     final cy = (minY + maxY) / 2;
-    final tx = size.width / 2 - cx * scale;
-    final ty = size.height / 2 - cy * scale;
+    final tx = size.width / 2 - (cx - _canvasOrigin.dx) * scale;
+    final ty = size.height / 2 - (cy - _canvasOrigin.dy) * scale;
     _tc.value = Matrix4.identity()
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(scale, scale, 1, 1);
@@ -240,16 +303,15 @@ class _BoardScreenState extends State<BoardScreen> {
     final cx = n.x + w / 2;
     final cy = n.y + h / 2;
     const scale = 1.0;
-    final tx = size.width / 2 - cx * scale;
-    final ty = size.height / 2 - cy * scale;
+    final tx = size.width / 2 - (cx - _canvasOrigin.dx) * scale;
+    final ty = size.height / 2 - (cy - _canvasOrigin.dy) * scale;
     _tc.value = Matrix4.identity()
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(scale, scale, 1, 1);
   }
 
   void _updateDropTarget(BoardNode dragged, Offset globalPos) {
-    final inv = Matrix4.inverted(_tc.value);
-    final world = MatrixUtils.transformPoint(inv, globalPos);
+    final world = _globalToWorld(globalPos);
     String? hit;
     for (final node in state.visibleNodes) {
       if (node.id == dragged.id) continue;
@@ -405,11 +467,14 @@ class _BoardScreenState extends State<BoardScreen> {
       ),
     );
     if (chosen == null || !mounted) return;
-    final m = _tc.value;
-    final sc = m.getMaxScaleOnAxis();
-    final tr = m.getTranslation();
-    final cx = (size.width / 2 - tr.x) / sc;
-    final cy = (size.height / 2 - tr.y) / sc;
+    final viewport = _boardViewportKey.currentContext?.findRenderObject();
+    final viewportSize = viewport is RenderBox ? viewport.size : size;
+    final center = _tc.toScene(
+          Offset(viewportSize.width / 2, viewportSize.height / 2),
+        ) +
+        _canvasOrigin;
+    final cx = center.dx;
+    final cy = center.dy;
     state.addNode(
       chosen,
       cx - 70 + (DateTime.now().microsecond % 50),
@@ -762,11 +827,14 @@ class _BoardScreenState extends State<BoardScreen> {
             if (!isTimeline) ...[
               Positioned.fill(
                 child: IgnorePointer(
-                  child: CustomPaint(painter: GridPainter(controller: _tc)),
+                  child: CustomPaint(
+                    painter: GridPainter(controller: _tc, origin: _canvasOrigin),
+                  ),
                 ),
               ),
               Positioned.fill(
                 child: InteractiveViewer(
+                  key: _boardViewportKey,
                   transformationController: _tc,
                   constrained: false,
                   minScale: 0.1,
@@ -774,8 +842,8 @@ class _BoardScreenState extends State<BoardScreen> {
                   boundaryMargin: const EdgeInsets.all(100000),
                   clipBehavior: Clip.none,
                   child: SizedBox(
-                    width: 20000,
-                    height: 20000,
+                    width: _canvasSize.width,
+                    height: _canvasSize.height,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
@@ -790,8 +858,8 @@ class _BoardScreenState extends State<BoardScreen> {
                         children: [
                           for (final n in state.visibleNodes)
                             Positioned(
-                              left: n.x,
-                              top: n.y,
+                              left: n.x - _canvasOrigin.dx,
+                              top: n.y - _canvasOrigin.dy,
                               child: _buildNode(n),
                             ),
                         ],
@@ -806,7 +874,11 @@ class _BoardScreenState extends State<BoardScreen> {
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: EdgesPainter(state: state, tc: _tc),
+                  painter: EdgesPainter(
+                    state: state,
+                    tc: _tc,
+                    origin: _canvasOrigin,
+                  ),
                 ),
               ),
             ),
@@ -826,7 +898,7 @@ class _BoardScreenState extends State<BoardScreen> {
               Positioned(
                 right: 16,
                 bottom: 16 + bottomPad,
-                child: MiniMap(state: state, tc: _tc),
+                child: MiniMap(state: state, tc: _tc, origin: _canvasOrigin),
               ),
 
             Positioned(

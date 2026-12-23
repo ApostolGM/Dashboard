@@ -4,8 +4,9 @@ import '../../core/board_state.dart';
 class EdgesPainter extends CustomPainter {
   final BoardState state;
   final TransformationController tc;
+  final Offset origin;
 
-  EdgesPainter({required this.state, required this.tc})
+  EdgesPainter({required this.state, required this.tc, required this.origin})
       : super(repaint: Listenable.merge([state, tc]));
 
   @override
@@ -15,12 +16,15 @@ class EdgesPainter extends CustomPainter {
     if (scale <= 0) return;
     final t = m.getTranslation();
 
-    Offset toScreen(Offset w) => Offset(w.dx * scale + t.x, w.dy * scale + t.y);
+    Offset toScreen(Offset w) => Offset(
+          (w.dx - origin.dx) * scale + t.x,
+          (w.dy - origin.dy) * scale + t.y,
+        );
 
-    final viewLeft = -t.x / scale - 200;
-    final viewTop = -t.y / scale - 200;
-    final viewRight = (size.width - t.x) / scale + 200;
-    final viewBottom = (size.height - t.y) / scale + 200;
+    final viewLeft = origin.dx - t.x / scale - 200;
+    final viewTop = origin.dy - t.y / scale - 200;
+    final viewRight = origin.dx + (size.width - t.x) / scale + 200;
+    final viewBottom = origin.dy + (size.height - t.y) / scale + 200;
 
     final edges = state.visibleEdges;
     for (final edge in edges) {
@@ -146,7 +150,9 @@ class EdgesPainter extends CustomPainter {
 
 class GridPainter extends CustomPainter {
   final TransformationController controller;
-  GridPainter({required this.controller}) : super(repaint: controller);
+  final Offset origin;
+  GridPainter({required this.controller, required this.origin})
+      : super(repaint: controller);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -157,10 +163,10 @@ class GridPainter extends CustomPainter {
     final tx = t.x;
     final ty = t.y;
 
-    final left = -tx / scale;
-    final top = -ty / scale;
-    final right = (size.width - tx) / scale;
-    final bottom = (size.height - ty) / scale;
+    final left = origin.dx - tx / scale;
+    final top = origin.dy - ty / scale;
+    final right = origin.dx + (size.width - tx) / scale;
+    final bottom = origin.dy + (size.height - ty) / scale;
 
     double step = 64.0;
     while (step * scale < 34 && step < 8192) { step *= 2; }
@@ -179,8 +185,8 @@ class GridPainter extends CustomPainter {
     for (double wx = startX; wx <= right + step; wx += step, ix++) {
       int iy = iy0;
       for (double wy = startY; wy <= bottom + step; wy += step, iy++) {
-        final sx = wx * scale + tx;
-        final sy = wy * scale + ty;
+        final sx = (wx - origin.dx) * scale + tx;
+        final sy = (wy - origin.dy) * scale + ty;
         if (sx < -4 || sx > size.width + 4 || sy < -4 || sy > size.height + 4) { continue; }
         final isMajor = ix % 4 == 0 && iy % 4 == 0;
         canvas.drawCircle(

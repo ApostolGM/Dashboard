@@ -6,15 +6,21 @@ import '../../core/models.dart';
 class MiniMap extends StatelessWidget {
   final BoardState state;
   final TransformationController tc;
-  const MiniMap({super.key, required this.state, required this.tc});
+  final Offset origin;
+  const MiniMap({
+    super.key,
+    required this.state,
+    required this.tc,
+    required this.origin,
+  });
 
   void _jumpTo(BuildContext context, Offset local, double minX, double minY, double scale, double ox, double oy) {
     final worldX = minX + (local.dx - ox) / scale;
     final worldY = minY + (local.dy - oy) / scale;
     final screen = MediaQuery.sizeOf(context);
     final viewScale = tc.value.getMaxScaleOnAxis().clamp(0.35, 1.8).toDouble();
-    final tx = screen.width / 2 - worldX * viewScale;
-    final ty = screen.height / 2 - worldY * viewScale;
+    final tx = screen.width / 2 - (worldX - origin.dx) * viewScale;
+    final ty = screen.height / 2 - (worldY - origin.dy) * viewScale;
     tc.value = Matrix4.identity()
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(viewScale, viewScale, 1, 1);
@@ -70,6 +76,7 @@ class MiniMap extends StatelessWidget {
               painter: _MiniMapPainter(
                 tc: tc, nodes: nodes, nodeSizes: state.nodeSizes, theme: state.theme,
                 minX: minX, minY: minY, scale: scale, ox: ox, oy: oy,
+                origin: origin,
                 mapW: mapW, mapH: mapH, screenSize: screenSize,
               ),
             ),
@@ -86,12 +93,14 @@ class _MiniMapPainter extends CustomPainter {
   final Map<String, Size> nodeSizes;
   final BoardTheme theme;
   final double minX, minY, scale, ox, oy, mapW, mapH;
+  final Offset origin;
   final Size screenSize;
 
   _MiniMapPainter({
     required this.tc, required this.nodes, required this.nodeSizes, required this.theme,
     required this.minX, required this.minY, required this.scale, required this.ox,
-    required this.oy, required this.mapW, required this.mapH, required this.screenSize,
+    required this.oy, required this.mapW, required this.mapH,
+    required this.origin, required this.screenSize,
   }) : super(repaint: tc);
 
   @override
@@ -114,8 +123,8 @@ class _MiniMapPainter extends CustomPainter {
     final viewScale = m.getMaxScaleOnAxis();
     if (viewScale <= 0) return;
     final t = m.getTranslation();
-    final vxWorld = -t.x / viewScale;
-    final vyWorld = -t.y / viewScale;
+    final vxWorld = origin.dx - t.x / viewScale;
+    final vyWorld = origin.dy - t.y / viewScale;
     final vwWorld = screenSize.width / viewScale;
     final vhWorld = screenSize.height / viewScale;
 
