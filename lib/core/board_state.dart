@@ -2,321 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'sync_server.dart';
-
-// ============ ХОТКЕИ ============
-
-const Map<String, String> defaultHotkeys = {
-  'search': 'Ctrl+F',
-  'add_node': 'A',
-  'link': 'L',
-  'sync': 'Ctrl+S',
-  'fit': 'F',
-  'edit': 'F2',
-  'duplicate': 'Ctrl+D',
-  'delete': 'Delete',
-  'group_into': 'G',
-  'ungroup': 'Shift+G',
-  'toggle_collapse': 'Space',
-  'status_todo': 'Alt+1',
-  'status_doing': 'Alt+2',
-  'status_done': 'Alt+3',
-  'escape': 'Escape',
-};
-
-String comboFromEvent(KeyEvent event) {
-  final hk = HardwareKeyboard.instance;
-  final ctrl = hk.isControlPressed;
-  final shift = hk.isShiftPressed;
-  final alt = hk.isAltPressed;
-  final meta = hk.isMetaPressed;
-
-  final key = event.logicalKey;
-  if (key == LogicalKeyboardKey.controlLeft ||
-      key == LogicalKeyboardKey.controlRight ||
-      key == LogicalKeyboardKey.shiftLeft ||
-      key == LogicalKeyboardKey.shiftRight ||
-      key == LogicalKeyboardKey.altLeft ||
-      key == LogicalKeyboardKey.altRight ||
-      key == LogicalKeyboardKey.metaLeft ||
-      key == LogicalKeyboardKey.metaRight) {
-    return '';
-  }
-
-  final parts = <String>[];
-  if (ctrl) parts.add('Ctrl');
-  if (alt) parts.add('Alt');
-  if (shift) parts.add('Shift');
-  if (meta) parts.add('Meta');
-  parts.add(key.keyLabel.toUpperCase());
-  return parts.join('+');
-}
-
-bool matchesCombo(KeyEvent event, String combo) {
-  final normalized = combo.trim();
-  if (normalized.isEmpty) return false;
-
-  final parts = normalized
-      .split('+')
-      .map((e) => e.trim().toUpperCase())
-      .where((e) => e.isNotEmpty)
-      .toList();
-  if (parts.isEmpty) return false;
-
-  final keyPart = parts.lastWhere(
-    (p) =>
-        p != 'CTRL' &&
-        p != 'SHIFT' &&
-        p != 'ALT' &&
-        p != 'META',
-    orElse: () => '',
-  );
-  if (keyPart.isEmpty) return false;
-
-  final hk = HardwareKeyboard.instance;
-  final wantCtrl = parts.contains('CTRL');
-  final wantShift = parts.contains('SHIFT');
-  final wantAlt = parts.contains('ALT');
-  final wantMeta = parts.contains('META');
-
-  if (hk.isControlPressed != wantCtrl) return false;
-  if (hk.isShiftPressed != wantShift) return false;
-  if (hk.isAltPressed != wantAlt) return false;
-  if (hk.isMetaPressed != wantMeta) return false;
-
-  final label = event.logicalKey.keyLabel.toUpperCase();
-  return label == keyPart;
-}
-
-// ============ ТЕМЫ ============
-
-class NodeTypeDef {
-  final String key;
-  final String label;
-  final Color color;
-  final IconData icon;
-  final bool isCircle;
-  final bool isRoot;
-
-  const NodeTypeDef({
-    required this.key,
-    required this.label,
-    required this.color,
-    required this.icon,
-    this.isCircle = false,
-    this.isRoot = false,
-  });
-}
-
-class BoardTheme {
-  final String id;
-  final String name;
-  final List<NodeTypeDef> types;
-
-  const BoardTheme({
-    required this.id,
-    required this.name,
-    required this.types,
-  });
-
-  NodeTypeDef? getType(String key) {
-    for (final t in types) {
-      if (t.key == key) return t;
-    }
-    return null;
-  }
-
-  NodeTypeDef get fallbackType => types.last;
-}
-
-const defaultTheme = BoardTheme(
-  id: 'default',
-  name: 'Обычная',
-  types: [
-    NodeTypeDef(key: 'root', label: 'Автор', color: Color(0xFF9AA0AA), icon: Icons.person_outline_rounded, isRoot: true),
-    NodeTypeDef(key: 'idea', label: 'Идея', color: Color(0xFF7FA69C), icon: Icons.lightbulb_outline_rounded),
-    NodeTypeDef(key: 'task', label: 'Задача', color: Color(0xFF8FA982), icon: Icons.check_box_outlined),
-  ],
-);
-
-const developerTheme = BoardTheme(
-  id: 'developer',
-  name: 'Разработчик',
-  types: [
-    NodeTypeDef(key: 'object', label: 'Объект', color: Color(0xFF9AA0AA), icon: Icons.view_in_ar_outlined, isRoot: true),
-    NodeTypeDef(key: 'function', label: 'Функция', color: Color(0xFF7F95AD), icon: Icons.code_rounded),
-    NodeTypeDef(key: 'mechanic', label: 'Механика', color: Color(0xFF8FA982), icon: Icons.build_outlined),
-    NodeTypeDef(key: 'task', label: 'Задача', color: Color(0xFFB09A84), icon: Icons.task_alt_rounded),
-  ],
-);
-
-const designerTheme = BoardTheme(
-  id: 'designer',
-  name: 'Дизайнер',
-  types: [
-    NodeTypeDef(key: 'object', label: 'Объект', color: Color(0xFF9AA0AA), icon: Icons.view_in_ar_outlined, isRoot: true),
-    NodeTypeDef(key: 'function', label: 'Функция', color: Color(0xFF7F95AD), icon: Icons.brush_outlined),
-    NodeTypeDef(key: 'mechanic', label: 'Механика', color: Color(0xFF8FA982), icon: Icons.widgets_outlined),
-    NodeTypeDef(key: 'task', label: 'Задача', color: Color(0xFFB09A84), icon: Icons.task_alt_rounded),
-  ],
-);
-
-const studyTheme = BoardTheme(
-  id: 'study',
-  name: 'Учёба',
-  types: [
-    NodeTypeDef(key: 'object', label: 'Тема', color: Color(0xFF9AA0AA), icon: Icons.menu_book_outlined, isRoot: true),
-    NodeTypeDef(key: 'function', label: 'Глава', color: Color(0xFF7F95AD), icon: Icons.code_rounded),
-    NodeTypeDef(key: 'mechanic', label: 'Понятие', color: Color(0xFF8FA982), icon: Icons.lightbulb_outline_rounded),
-    NodeTypeDef(key: 'task', label: 'Задание', color: Color(0xFFB09A84), icon: Icons.edit_outlined),
-  ],
-);
-
-const projectTheme = BoardTheme(
-  id: 'project',
-  name: 'Проект',
-  types: [
-    NodeTypeDef(key: 'object', label: 'Цель', color: Color(0xFF9AA0AA), icon: Icons.flag_outlined, isRoot: true),
-    NodeTypeDef(key: 'function', label: 'Этап', color: Color(0xFF7F95AD), icon: Icons.route_outlined),
-    NodeTypeDef(key: 'mechanic', label: 'Ресурс', color: Color(0xFF8FA982), icon: Icons.inventory_2_outlined),
-    NodeTypeDef(key: 'task', label: 'Задача', color: Color(0xFFB09A84), icon: Icons.task_alt_rounded),
-  ],
-);
-
-const allThemes = [defaultTheme, developerTheme, designerTheme, studyTheme, projectTheme];
-
-// ============ МОДЕЛИ ============
-
-class BoardNode {
-  final String id;
-  double x, y;
-  String text;
-  String type;
-  int updatedAt;
-  bool deleted;
-  int? color;
-  String? groupId;
-  bool collapsed;
-  String status;
-
-  BoardNode({
-    required this.id,
-    required this.x,
-    required this.y,
-    required this.text,
-    required this.type,
-    required this.updatedAt,
-    this.deleted = false,
-    this.color,
-    this.groupId,
-    this.collapsed = false,
-    this.status = 'todo',
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'x': x,
-        'y': y,
-        'text': text,
-        'type': type,
-        'updatedAt': updatedAt,
-        'deleted': deleted,
-        if (color != null) 'color': color,
-        if (groupId != null) 'groupId': groupId,
-        'collapsed': collapsed,
-        'status': status,
-      };
-
-  factory BoardNode.fromJson(Map<String, dynamic> j) => BoardNode(
-        id: j['id'].toString(),
-        x: (j['x'] as num?)?.toDouble() ?? 0,
-        y: (j['y'] as num?)?.toDouble() ?? 0,
-        text: (j['text'] ?? '').toString(),
-        type: (j['type'] ?? 'task').toString(),
-        updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
-        deleted: (j['deleted'] ?? false) as bool,
-        color: (j['color'] as num?)?.toInt(),
-        groupId: j['groupId']?.toString(),
-        collapsed: (j['collapsed'] ?? false) as bool,
-        status: (j['status'] ?? 'todo').toString(),
-      );
-}
-
-class BoardEdge {
-  final String id;
-  final String from, to;
-  int updatedAt;
-  bool deleted;
-
-  BoardEdge({
-    required this.id,
-    required this.from,
-    required this.to,
-    required this.updatedAt,
-    this.deleted = false,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'from': from,
-        'to': to,
-        'updatedAt': updatedAt,
-        'deleted': deleted,
-      };
-
-  factory BoardEdge.fromJson(Map<String, dynamic> j) => BoardEdge(
-        id: j['id'].toString(),
-        from: j['from'].toString(),
-        to: j['to'].toString(),
-        updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
-        deleted: (j['deleted'] ?? false) as bool,
-      );
-}
-
-class BoardDoc {
-  final String id;
-  String name;
-  int updatedAt;
-  bool deleted;
-  List<BoardNode> nodes;
-  List<BoardEdge> edges;
-
-  BoardDoc({
-    required this.id,
-    required this.name,
-    required this.updatedAt,
-    this.deleted = false,
-    List<BoardNode>? nodes,
-    List<BoardEdge>? edges,
-  })  : nodes = nodes ?? [],
-        edges = edges ?? [];
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'updatedAt': updatedAt,
-        'deleted': deleted,
-        'nodes': nodes.map((n) => n.toJson()).toList(),
-        'edges': edges.map((e) => e.toJson()).toList(),
-      };
-
-  factory BoardDoc.fromJson(Map<String, dynamic> j) => BoardDoc(
-        id: (j['id'] ?? '').toString(),
-        name: (j['name'] ?? 'Доска').toString(),
-        updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
-        deleted: (j['deleted'] ?? false) as bool,
-        nodes: ((j['nodes'] ?? []) as List)
-            .map((e) => BoardNode.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        edges: ((j['edges'] ?? []) as List)
-            .map((e) => BoardEdge.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
-}
-
-// ============ СОСТОЯНИЕ ============
+import '../features/sync/sync_server.dart';
+import '../features/lua3d/lua_preview_cache.dart';
+import 'hotkeys.dart';
+import 'ip_utils.dart' as ip_utils;
+import 'models.dart';
+import 'themes.dart';
 
 class BoardState extends ChangeNotifier {
   List<BoardDoc> boards = [];
@@ -334,10 +26,12 @@ class BoardState extends ChangeNotifier {
 
   bool linkMode = false;
   String? selectedForLink;
-
   String? selectedNodeId;
 
   final Map<String, Size> nodeSizes = {};
+  final Map<String, String> previewPaths = {};
+  // Для автосортировки: сохраняем позиции до применения layout'а
+  Map<String, Offset>? _preLayoutPositions;
 
   LocalSyncServer? _server;
   LocalSyncServer? get server => _server;
@@ -346,7 +40,6 @@ class BoardState extends ChangeNotifier {
   bool _loaded = false;
   bool get loaded => _loaded;
 
-  // ============ КЭШИ ============
   Map<String, BoardNode>? _nodeMapCache;
   Map<String, List<BoardNode>>? _childrenCache;
   List<BoardNode>? _visibleNodesCache;
@@ -357,6 +50,43 @@ class BoardState extends ChangeNotifier {
     _childrenCache = null;
     _visibleNodesCache = null;
     _visibleEdgesCache = null;
+  }
+      bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  Future<void> _refreshPreview(BoardNode n) async {
+    if (!_isDesktop) return;
+    final code = n.scriptCode;
+    if (code == null || code.isEmpty) {
+      previewPaths.remove(n.id);
+      await LuaPreviewCache.delete(n.id);
+      notifyListeners();
+      return;
+    }
+    try {
+      final path = await LuaPreviewCache.renderFromSource(code, n.id);
+      if (path != null) {
+        previewPaths[n.id] = path;
+        try { await FileImage(File(path)).evict(); } catch (_) {}
+      } else {
+        previewPaths.remove(n.id);
+        await LuaPreviewCache.delete(n.id);
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('preview render error: $e');
+    }
+  }
+
+  Future<void> reloadFromDisk() async {
+    
+    try {
+      final diskBoards = await _readBoardsFromDisk();
+      mergeBoardsFrom(diskBoards);
+      await saveAll();
+    } catch (e) {
+      debugPrint('reload error: $e');
+    }
   }
 
   Map<String, BoardNode> _nodeMap() {
@@ -374,9 +104,7 @@ class BoardState extends ChangeNotifier {
     final map = <String, List<BoardNode>>{};
     for (final n in activeNodes) {
       final gid = n.groupId;
-      if (gid != null) {
-        (map[gid] ??= []).add(n);
-      }
+      if (gid != null) (map[gid] ??= []).add(n);
     }
     _childrenCache = map;
     return map;
@@ -389,8 +117,19 @@ class BoardState extends ChangeNotifier {
     return null;
   }
 
-  List<BoardDoc> get visibleBoards => boards.where((b) => !b.deleted).toList();
+  BoardViewMode get viewMode => activeBoard?.viewMode ?? BoardViewMode.board;
 
+  void setViewMode(BoardViewMode mode) {
+    final b = activeBoard;
+    if (b == null) return;
+    if (b.viewMode == mode) return;
+    b.viewMode = mode;
+    b.updatedAt = _now();
+    save();
+    notifyListeners();
+  }
+
+  List<BoardDoc> get visibleBoards => boards.where((b) => !b.deleted).toList();
   List<BoardNode> get nodes => activeBoard?.nodes ?? const <BoardNode>[];
   List<BoardEdge> get edges => activeBoard?.edges ?? const <BoardEdge>[];
 
@@ -491,9 +230,7 @@ class BoardState extends ChangeNotifier {
       _ensureActiveBoard();
       _invalidateCache();
 
-      if (localToken.isEmpty) {
-        localToken = _generateToken();
-      }
+      if (localToken.isEmpty) localToken = _generateToken();
 
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
         final bd = await _backupDir();
@@ -518,6 +255,17 @@ class BoardState extends ChangeNotifier {
 
     _loaded = true;
     await save();
+    if (_isDesktop) {
+      for (final b in boards) {
+        for (final n in b.nodes) {
+          if (n.deleted) continue;
+          final code = n.scriptCode;
+          if (code == null || code.isEmpty) continue;
+          final p = await LuaPreviewCache.existingPath(n.id);
+          if (p != null) { previewPaths[n.id] = p; } else { await _refreshPreview(n); }
+        }
+      }
+    }
     notifyListeners();
   }
 
@@ -550,59 +298,7 @@ class BoardState extends ChangeNotifier {
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
-  Future<List<String>> getLocalIps() async {
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-
-      final virtualKeywords = [
-        'vethernet', 'wsl', 'docker', 'virtualbox', 'vmware', 'hyper-v',
-        'hyperv', 'radmin', 'zerotier', 'tailscale', 'tun', 'tap', 'wg',
-        'loopback', 'bluetooth', 'npcap', 'hamachi',
-      ];
-
-      final wifiIps = <String>[];
-      final ethernetIps = <String>[];
-      final fallbackIps = <String>[];
-
-      for (final iface in interfaces) {
-        final name = iface.name.toLowerCase();
-        final isVirtual = virtualKeywords.any((kw) => name.contains(kw));
-
-        for (final addr in iface.addresses) {
-          if (addr.isLoopback) continue;
-          final ip = addr.address;
-          if (ip.startsWith('169.254.') || ip.startsWith('100.64.')) continue;
-
-          if (isVirtual) {
-            fallbackIps.add(ip);
-            continue;
-          }
-
-          if (name.contains('wlan') || name.contains('wifi') ||
-              name.contains('wi-fi') || name.contains('en0')) {
-            wifiIps.add(ip);
-          } else if (name.contains('eth') || name.contains('ethernet') ||
-              name.contains('en')) {
-            ethernetIps.add(ip);
-          } else {
-            fallbackIps.add(ip);
-          }
-        }
-      }
-
-      final all = <String>[...wifiIps, ...ethernetIps, ...fallbackIps];
-      final unique = <String>[];
-      for (final ip in all) {
-        if (!unique.contains(ip)) unique.add(ip);
-      }
-      return unique.isEmpty ? ['127.0.0.1'] : unique;
-    } catch (_) {
-      return ['127.0.0.1'];
-    }
-  }
+  Future<List<String>> getLocalIps() => ip_utils.getLocalIps();
 
   Future<String> getLocalIp() async => (await getLocalIps()).first;
 
@@ -655,9 +351,7 @@ class BoardState extends ChangeNotifier {
   Future<void> save() async {
     try {
       final active = activeBoard;
-      if (active != null) {
-        await _writeBoard(active);
-      }
+      if (active != null) await _writeBoard(active);
       await _writeSettings();
     } catch (e) {
       debugPrint('save error: $e');
@@ -689,8 +383,6 @@ class BoardState extends ChangeNotifier {
     if (b != null) b.updatedAt = _now();
   }
 
-  // ============ ХОТКЕИ ============
-
   void setHotkey(String action, String combo) {
     hotkeys[action] = combo;
     save();
@@ -702,8 +394,6 @@ class BoardState extends ChangeNotifier {
     save();
     notifyListeners();
   }
-
-  // ============ ВЫДЕЛЕНИЕ ============
 
   void selectNode(String id) {
     if (selectedNodeId == id) return;
@@ -717,12 +407,9 @@ class BoardState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ============ СТАТУС ============
-
   void setStatus(String id, String status) {
     final n = getNode(id);
-    if (n == null) return;
-    if (n.status == status) return;
+    if (n == null || n.status == status) return;
     n.status = status;
     n.updatedAt = _now();
     touchBoard();
@@ -730,7 +417,27 @@ class BoardState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ============ ГРУППЫ ============
+  void setDueDate(String id, DateTime? date) {
+    final n = getNode(id);
+    if (n == null) return;
+    n.dueDate = date;
+    n.updatedAt = _now();
+    touchBoard();
+    save();
+    notifyListeners();
+  }
+
+  void setScript(String id, String? code, String? lang) {
+    final n = getNode(id);
+    if (n == null) return;
+    n.scriptCode = code;
+    n.scriptLanguage = lang;
+    n.updatedAt = _now();
+    touchBoard();
+    save();
+    notifyListeners();
+    _refreshPreview(n);
+  }
 
   List<BoardNode> childrenOf(String groupId) {
     return _childrenMap()[groupId] ?? const <BoardNode>[];
@@ -791,7 +498,6 @@ class BoardState extends ChangeNotifier {
     if (nodeId == groupId) return;
     final n = getNode(nodeId);
     if (n == null) return;
-
     if (groupId != null) {
       String? cursor = groupId;
       final visited = <String>{};
@@ -799,14 +505,11 @@ class BoardState extends ChangeNotifier {
       while (cursor != null) {
         if (cursor == nodeId) return;
         if (!visited.add(cursor)) return;
-        final p = map[cursor];
-        cursor = p?.groupId;
+        cursor = map[cursor]?.groupId;
       }
     }
-
     n.groupId = groupId;
     n.updatedAt = _now();
-
     if (groupId != null) {
       final parent = getNode(groupId);
       if (parent != null && parent.collapsed) {
@@ -814,7 +517,6 @@ class BoardState extends ChangeNotifier {
         parent.updatedAt = _now();
       }
     }
-
     _invalidateCache();
     touchBoard();
     save();
@@ -832,8 +534,6 @@ class BoardState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ============ ДУБЛИРОВАНИЕ ============
-
   BoardNode? duplicateNode(String id) {
     final n = getNode(id);
     if (n == null) return null;
@@ -849,16 +549,21 @@ class BoardState extends ChangeNotifier {
       color: n.color,
       groupId: n.groupId,
       status: n.status,
+      collapsed: n.collapsed,
+      dueDate: n.dueDate,
+      scriptCode: n.scriptCode,
+      scriptLanguage: n.scriptLanguage,
     );
     b.nodes.add(copy);
     b.updatedAt = _now();
     _invalidateCache();
     save();
     notifyListeners();
+    if (copy.scriptCode != null && copy.scriptCode!.isNotEmpty) {
+      _refreshPreview(copy);
+    }
     return copy;
   }
-
-  // ============ ПЕРЕМЕЩЕНИЕ ============
 
   void moveNodeWithChildren(String id, double dx, double dy) {
     final n = getNode(id);
@@ -876,6 +581,141 @@ class BoardState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeAllEdgesOf(String id) {
+    bool changed = false;
+    for (final e in edges) {
+      if (!e.deleted && (e.from == id || e.to == id)) {
+        e.deleted = true;
+        e.updatedAt = _now();
+        changed = true;
+      }
+    }
+    if (changed) {
+      _invalidateCache();
+      touchBoard();
+      save();
+      notifyListeners();
+    }
+  }
+
+  void removeEdge(String edgeId) {
+    for (final e in edges) {
+      if (e.id == edgeId && !e.deleted) {
+        e.deleted = true;
+        e.updatedAt = _now();
+        _invalidateCache();
+        touchBoard();
+        save();
+        notifyListeners();
+        return;
+      }
+    }
+  }
+
+  // ============ АВТОСОРТИРОВКА ============
+
+  void _rememberPreLayout() {
+    _preLayoutPositions ??= {
+      for (final n in visibleNodes) n.id: Offset(n.x, n.y),
+    };
+  }
+
+  void layoutGrid() {
+    _rememberPreLayout();
+    final childrenBy = <String, List<BoardNode>>{};
+    for (final n in visibleNodes) {
+      if (n.groupId != null) {
+        (childrenBy[n.groupId!] ??= []).add(n);
+      }
+    }
+    final roots = visibleNodes.where((n) => n.groupId == null).toList();
+
+    const nodeW = 180.0, nodeH = 56.0;
+    const colGap = 30.0, rowGap = 24.0, groupGap = 70.0;
+    const padX = 100.0, padY = 100.0;
+
+    double curX = padX;
+    final now = _now();
+    for (final root in roots) {
+      final kids = childrenBy[root.id] ?? [];
+      final cols = max(1, sqrt(kids.length).ceil());
+      final groupW = max(nodeW, cols * nodeW + (cols - 1) * colGap);
+
+      root.x = curX;
+      root.y = padY;
+      root.updatedAt = now;
+
+      for (int i = 0; i < kids.length; i++) {
+        final r = i ~/ cols;
+        final c = i % cols;
+        kids[i].x = curX + c * (nodeW + colGap);
+        kids[i].y = padY + nodeH + rowGap + r * (nodeH + 12);
+        kids[i].updatedAt = now;
+      }
+
+      curX += groupW + groupGap;
+    }
+
+    touchBoard();
+    notifyListeners();
+    save();
+  }
+
+  void layoutTree() {
+    _rememberPreLayout();
+    final childrenBy = <String, List<BoardNode>>{};
+    for (final n in visibleNodes) {
+      if (n.groupId != null) {
+        (childrenBy[n.groupId!] ??= []).add(n);
+      }
+    }
+    final roots = visibleNodes.where((n) => n.groupId == null).toList();
+
+    const nodeW = 180.0;
+    const stepX = 220.0, stepY = 90.0;
+    const padX = 100.0, padY = 100.0;
+    double cursor = padX;
+    final now = _now();
+
+    for (final root in roots) {
+      final kids = childrenBy[root.id] ?? [];
+      final groupW = max(nodeW, kids.length * stepX - 40);
+
+      root.x = cursor + (groupW - nodeW) / 2;
+      root.y = padY;
+      root.updatedAt = now;
+
+      for (int i = 0; i < kids.length; i++) {
+        kids[i].x = cursor + i * stepX;
+        kids[i].y = padY + stepY;
+        kids[i].updatedAt = now;
+      }
+      cursor += groupW + 70;
+    }
+
+    touchBoard();
+    notifyListeners();
+    save();
+  }
+
+  void layoutReset() {
+    final prev = _preLayoutPositions;
+    if (prev == null) return;
+    final now = _now();
+    for (final n in visibleNodes) {
+      final p = prev[n.id];
+      if (p != null) {
+        n.x = p.dx;
+        n.y = p.dy;
+        n.updatedAt = now;
+      }
+    }
+    _preLayoutPositions = null;
+    touchBoard();
+    notifyListeners();
+    save();
+  }
+
   // ============ ДОСКИ ============
 
   BoardDoc createBoard(String name) {
@@ -884,6 +724,7 @@ class BoardState extends ChangeNotifier {
     activeBoardId = doc.id;
     nodeSizes.clear();
     selectedNodeId = null;
+    _preLayoutPositions = null;
     _invalidateCache();
     save();
     notifyListeners();
@@ -896,6 +737,7 @@ class BoardState extends ChangeNotifier {
     activeBoardId = id;
     nodeSizes.clear();
     selectedNodeId = null;
+    _preLayoutPositions = null;
     _invalidateCache();
     save();
     notifyListeners();
@@ -927,9 +769,12 @@ class BoardState extends ChangeNotifier {
       }
     }
     if (doc == null) return;
-
     doc.deleted = true;
     doc.updatedAt = _now();
+    for (final n in doc.nodes) {
+      previewPaths.remove(n.id);
+      LuaPreviewCache.delete(n.id);
+    }
     doc.nodes.clear();
     doc.edges.clear();
 
@@ -947,6 +792,10 @@ class BoardState extends ChangeNotifier {
   void clearCurrentBoard() {
     final b = activeBoard;
     if (b == null) return;
+    for (final n in b.nodes) {
+      previewPaths.remove(n.id);
+      LuaPreviewCache.delete(n.id);
+    }
     b.nodes.clear();
     b.edges.clear();
     b.updatedAt = _now();
@@ -955,8 +804,6 @@ class BoardState extends ChangeNotifier {
     save();
     notifyListeners();
   }
-
-  // ============ УЗЛЫ ============
 
   void addNode(String type, double x, double y) {
     final b = activeBoard;
@@ -1006,6 +853,8 @@ class BoardState extends ChangeNotifier {
       }
     }
     if (selectedNodeId == id) selectedNodeId = null;
+    previewPaths.remove(id);
+    LuaPreviewCache.delete(id);
     _invalidateCache();
     touchBoard();
     save();
@@ -1069,6 +918,20 @@ class BoardState extends ChangeNotifier {
 
   // ============ SYNC ============
 
+  Future<List<BoardDoc>> _readBoardsFromDisk() async {
+    final dir = await _boardsDir();
+    final result = <BoardDoc>[];
+    if (!await dir.exists()) return result;
+    await for (final ent in dir.list()) {
+      if (ent is! File || !ent.path.endsWith('.json')) continue;
+      try {
+        final data = jsonDecode(await ent.readAsString()) as Map<String, dynamic>;
+        result.add(BoardDoc.fromJson(data));
+      } catch (_) {}
+    }
+    return result;
+  }
+
   void mergeBoardsFrom(List<BoardDoc> remote) {
     final byId = <String, BoardDoc>{for (final b in boards) b.id: b};
 
@@ -1078,7 +941,6 @@ class BoardState extends ChangeNotifier {
         byId[rb.id] = rb;
         continue;
       }
-
       if (rb.updatedAt > mine.updatedAt) {
         mine.name = rb.name;
         mine.updatedAt = rb.updatedAt;
@@ -1108,7 +970,6 @@ class BoardState extends ChangeNotifier {
         b.edges.clear();
       }
     }
-
     boards = byId.values.toList();
     _ensureActiveBoard();
     _invalidateCache();
@@ -1119,156 +980,32 @@ class BoardState extends ChangeNotifier {
     Future<Map<String, dynamic>> Function(String, String) pull,
     Future<void> Function(String, String, Map<String, dynamic>) push,
   ) async {
-    if (syncUrl.isEmpty || syncToken.isEmpty) return 'Не настроен адрес/токен';
     try {
+      // На десктопе — читаем с диска напрямую (сервер сам пишет туда же)
+      final isDesktop =
+          Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+      if (isDesktop) {
+        final diskBoards = await _readBoardsFromDisk();
+        mergeBoardsFrom(diskBoards);
+        await saveAll();
+        return 'OK: ${visibleBoards.length} досок (с диска)';
+      }
+
+      // На мобильном — через HTTP к серверу ПК
+      if (syncUrl.isEmpty || syncToken.isEmpty) return 'Не настроен адрес/токен';
       final remote = await pull(syncUrl, syncToken);
       final rList = (remote['boards'] ?? []) as List;
       final remoteBoards = rList
           .map((e) => BoardDoc.fromJson(e as Map<String, dynamic>))
           .toList();
-
       mergeBoardsFrom(remoteBoards);
-
-      final payload = {
-        'boards': boards.map((b) => b.toJson()).toList(),
-      };
+      final payload = {'boards': boards.map((b) => b.toJson()).toList()};
       await push(syncUrl, syncToken, payload);
       await saveAll();
-
-      final n = activeNodes.length;
-      final e2 = activeEdges.length;
-      notifyListeners();
-      return 'OK: ${visibleBoards.length} досок, на текущей $n узлов, $e2 связей';
+      return 'OK: ${visibleBoards.length} досок, на текущей ${activeNodes.length} узлов';
     } catch (e) {
       return 'Ошибка: $e';
     }
   }
-}
-
-// ============ PAINTER (OBSIDIAN-STYLE) ============
-
-class EdgesPainter extends CustomPainter {
-  final BoardState state;
-  EdgesPainter({required this.state}) : super(repaint: state);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final edges = state.visibleEdges;
-    for (final edge in edges) {
-      final from = state.getNode(edge.from);
-      final to = state.getNode(edge.to);
-      if (from == null || to == null) continue;
-      if (from.id == to.id) continue;
-
-      final fromSize = state.nodeSizes[from.id] ?? const Size(140, 52);
-      final toSize = state.nodeSizes[to.id] ?? const Size(140, 52);
-      final fromDef = state.theme.getType(from.type) ?? state.theme.fallbackType;
-      final toDef = state.theme.getType(to.type) ?? state.theme.fallbackType;
-
-      final fromColor = from.color != null ? Color(from.color!) : fromDef.color;
-      final edgeColor = fromColor.withValues(alpha: 0.72);
-      final arrowColor = fromColor.withValues(alpha: 0.95);
-
-      final fromCenter = Offset(from.x + fromSize.width / 2, from.y + fromSize.height / 2);
-      final toCenter = Offset(to.x + toSize.width / 2, to.y + toSize.height / 2);
-
-      final delta = toCenter - fromCenter;
-      final dist = delta.distance;
-      if (dist < 1) continue;
-      final dir = delta / dist;
-      final perp = Offset(-dir.dy, dir.dx);
-
-      var start = _boundaryPoint(fromCenter, fromSize, toCenter, fromDef.isCircle);
-      var end = _boundaryPoint(toCenter, toSize, fromCenter, toDef.isCircle);
-
-      final hasReverse = edges.any((e) => e.from == edge.to && e.to == edge.from);
-      if (hasReverse) {
-        final shift = edge.from.compareTo(edge.to) >= 0 ? 7.0 : -7.0;
-        start += perp * shift;
-        end += perp * shift;
-      }
-
-      start += dir * 3;
-      end -= dir * 4;
-
-      Offset c1, c2;
-      if (delta.dx.abs() >= delta.dy.abs()) {
-        final off = (delta.dx.abs() * 0.5).clamp(30.0, 240.0).toDouble();
-        final sign = delta.dx >= 0 ? 1.0 : -1.0;
-        c1 = Offset(start.dx + off * sign, start.dy);
-        c2 = Offset(end.dx - off * sign, end.dy);
-      } else {
-        final off = (delta.dy.abs() * 0.5).clamp(30.0, 240.0).toDouble();
-        final sign = delta.dy >= 0 ? 1.0 : -1.0;
-        c1 = Offset(start.dx, start.dy + off * sign);
-        c2 = Offset(end.dx, end.dy - off * sign);
-      }
-
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
-
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = edgeColor
-          ..strokeWidth = 2.2
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-
-      final tangent = end - c2;
-      final tlen = tangent.distance;
-      final tdir = tlen < 1e-6 ? dir : tangent / tlen;
-      _drawObsidianArrow(canvas, end, tdir, arrowColor);
-    }
-  }
-
-  Offset _dir(Offset a, Offset b) {
-    final d = b - a;
-    final len = d.distance;
-    return len < 1e-6 ? Offset.zero : d / len;
-  }
-
-  Offset _boundaryPoint(Offset center, Size size, Offset toward, bool isCircle) {
-    final dir = _dir(center, toward);
-    if (dir == Offset.zero) return center;
-    if (isCircle) {
-      final r = size.shortestSide / 2;
-      return center + dir * r;
-    }
-    final hw = size.width / 2;
-    final hh = size.height / 2;
-    final tx = dir.dx.abs() > 1e-6 ? hw / dir.dx.abs() : double.infinity;
-    final ty = dir.dy.abs() > 1e-6 ? hh / dir.dy.abs() : double.infinity;
-    final t = tx < ty ? tx : ty;
-    return center + dir * t;
-  }
-
-  void _drawObsidianArrow(Canvas canvas, Offset tip, Offset dir, Color color) {
-    final perp = Offset(-dir.dy, dir.dx);
-    const len = 12.0;
-    const halfW = 5.5;
-    const notch = 8.0;
-    final p1 = tip;
-    final p2 = tip - dir * len + perp * halfW;
-    final p3 = tip - dir * notch;
-    final p4 = tip - dir * len - perp * halfW;
-    final path = Path()
-      ..moveTo(p1.dx, p1.dy)
-      ..lineTo(p2.dx, p2.dy)
-      ..lineTo(p3.dx, p3.dy)
-      ..lineTo(p4.dx, p4.dy)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.fill,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant EdgesPainter old) => true;
 }
