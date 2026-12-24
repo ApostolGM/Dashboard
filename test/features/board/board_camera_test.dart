@@ -64,7 +64,7 @@ void main() {
   });
 
   test('fit bounds centers content and respects configured scale limits', () {
-    final bounds = Rect.fromLTRB(-90000, -70000, 120000, 80000);
+    const bounds = Rect.fromLTRB(-90000, -70000, 120000, 80000);
 
     camera.fitBounds(bounds);
 
