@@ -27,6 +27,18 @@ class NodeCard extends StatefulWidget {
 
 class _NodeCardState extends State<NodeCard> {
   bool _hover = false;
+  late String _sizeFingerprint;
+
+  String _currentSizeFingerprint() {
+    final node = widget.node;
+    return [
+      node.id,
+      node.text,
+      node.type,
+      widget.state.previewPaths[node.id] ?? '',
+      widget.childCount.toString(),
+    ].join('|');
+  }
 
   void _reportSize() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -46,12 +58,20 @@ class _NodeCardState extends State<NodeCard> {
   }
 
   @override
-  void initState() { super.initState(); _reportSize(); }
+  void initState() {
+    super.initState();
+    _sizeFingerprint = _currentSizeFingerprint();
+    _reportSize();
+  }
 
   @override
   void didUpdateWidget(covariant NodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _reportSize();
+    final nextFingerprint = _currentSizeFingerprint();
+    if (nextFingerprint != _sizeFingerprint) {
+      _sizeFingerprint = nextFingerprint;
+      _reportSize();
+    }
   }
 
   @override
