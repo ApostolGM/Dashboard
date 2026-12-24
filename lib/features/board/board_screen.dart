@@ -819,62 +819,63 @@ class _BoardScreenState extends State<BoardScreen> {
                   animation: _camera,
                   builder: (context, _) => LayoutBuilder(
                     builder: (context, constraints) {
-                    final viewportChanged =
-                        _camera.setViewportSize(constraints.biggest);
-                    if (viewportChanged) {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _camera.refresh();
-                      });
-                    }
-                    final visibleWorld = _camera.visibleWorldRect.inflate(
-                      320 / _camera.scale,
-                    );
-                    final nodes = state.visibleNodes.where((node) {
-                      final nodeSize = state.nodeSizeFor(node);
-                      return Rect.fromLTWH(
-                        node.x,
-                        node.y,
-                        nodeSize.width,
-                        nodeSize.height,
-                      ).overlaps(visibleWorld);
-                    });
+                      final viewportChanged =
+                          _camera.setViewportSize(constraints.biggest);
+                      if (viewportChanged) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _camera.refresh();
+                        });
+                      }
 
-                    return Listener(
-                      key: _boardViewportKey,
-                      onPointerSignal: _onViewportPointerSignal,
-                      onPointerPanZoomStart: _onViewportPanZoomStart,
-                      onPointerPanZoomUpdate: _onViewportPanZoomUpdate,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (state.linkMode) {
-                            state.toggleLinkMode();
-                          } else if (state.selectedNodeId != null) {
-                            state.clearSelection();
-                          }
-                        },
-                        onScaleStart: _onViewportScaleStart,
-                        onScaleUpdate: _onViewportScaleUpdate,
-                        child: SizedBox.expand(
-                          child: Stack(
-                            clipBehavior: Clip.hardEdge,
-                            children: [
-                              for (final node in nodes)
-                                Positioned(
-                                  key: ValueKey(node.id),
-                                  left: _camera
-                                      .worldToScreen(Offset(node.x, node.y))
-                                      .dx,
-                                  top: _camera
-                                      .worldToScreen(Offset(node.x, node.y))
-                                      .dy,
-                                  child: _buildNode(node),
-                                ),
-                            ],
+                      final visibleWorld = _camera.visibleWorldRect.inflate(
+                        320 / _camera.scale,
+                      );
+                      final nodes = state.visibleNodes.where((node) {
+                        final nodeSize = state.nodeSizeFor(node);
+                        return Rect.fromLTWH(
+                          node.x,
+                          node.y,
+                          nodeSize.width,
+                          nodeSize.height,
+                        ).overlaps(visibleWorld);
+                      });
+
+                      return Listener(
+                        key: _boardViewportKey,
+                        onPointerSignal: _onViewportPointerSignal,
+                        onPointerPanZoomStart: _onViewportPanZoomStart,
+                        onPointerPanZoomUpdate: _onViewportPanZoomUpdate,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (state.linkMode) {
+                              state.toggleLinkMode();
+                            } else if (state.selectedNodeId != null) {
+                              state.clearSelection();
+                            }
+                          },
+                          onScaleStart: _onViewportScaleStart,
+                          onScaleUpdate: _onViewportScaleUpdate,
+                          child: SizedBox.expand(
+                            child: Stack(
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                for (final node in nodes)
+                                  Positioned(
+                                    key: ValueKey(node.id),
+                                    left: _camera
+                                        .worldToScreen(Offset(node.x, node.y))
+                                        .dx,
+                                    top: _camera
+                                        .worldToScreen(Offset(node.x, node.y))
+                                        .dy,
+                                    child: _buildNode(node),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
+                      );
                     },
                   ),
                 ),
