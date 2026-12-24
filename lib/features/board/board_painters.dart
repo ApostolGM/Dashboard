@@ -199,11 +199,11 @@ class GridPainter extends CustomPainter {
     final dotPaint = Paint()..color = const Color(0xFF343844);
     final majorPaint = Paint()..color = const Color(0xFF4A505E);
 
-    var row = 0;
+    var row = (startY / step).round();
     for (double worldY = startY;
         worldY <= visible.bottom + step;
         worldY += step, row++) {
-      var column = 0;
+      var column = (startX / step).round();
       for (double worldX = startX;
           worldX <= visible.right + step;
           worldX += step, column++) {
