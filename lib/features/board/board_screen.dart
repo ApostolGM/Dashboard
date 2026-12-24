@@ -151,8 +151,16 @@ class _BoardScreenState extends State<BoardScreen> {
 
   void _centerOnContent() {
     if (_centered) return;
+    if (state.viewMode != BoardViewMode.board) {
+      _centered = true;
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _centered) return;
+      if (_camera.viewportSize.isEmpty) {
+        _centerOnContent();
+        return;
+      }
       final nodes = state.visibleNodes;
       if (nodes.isEmpty) {
         _camera.reset();
