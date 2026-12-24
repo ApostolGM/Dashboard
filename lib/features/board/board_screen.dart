@@ -142,7 +142,7 @@ class _BoardScreenState extends State<BoardScreen> {
         var right = double.negativeInfinity;
         var bottom = double.negativeInfinity;
         for (final node in nodes) {
-          final nodeSize = state.nodeSizes[node.id] ?? const Size(250, 240);
+          final nodeSize = state.nodeSizeFor(node);
           left = math.min(left, node.x);
           top = math.min(top, node.y);
           right = math.max(right, node.x + nodeSize.width);
@@ -257,7 +257,7 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _centerOnNode(BoardNode n) {
-    final nodeSize = state.nodeSizes[n.id] ?? const Size(180, 64);
+    final nodeSize = state.nodeSizeFor(n);
     _camera.centerOn(
       Offset(
         n.x + nodeSize.width / 2,
@@ -273,7 +273,7 @@ class _BoardScreenState extends State<BoardScreen> {
       if (node.id == dragged.id) continue;
       if (node.id == dragged.groupId) continue;
       if (_dragDescendants.contains(node.id)) continue;
-      final s = state.nodeSizes[node.id] ?? const Size(180, 64);
+      final s = state.nodeSizeFor(node);
       final rect = Rect.fromLTWH(node.x, node.y, s.width, s.height);
       final inner = Rect.fromLTWH(
         rect.left + rect.width * 0.12,
@@ -812,8 +812,7 @@ class _BoardScreenState extends State<BoardScreen> {
                       320 / _camera.scale,
                     );
                     final nodes = state.visibleNodes.where((node) {
-                      final nodeSize =
-                          state.nodeSizes[node.id] ?? const Size(250, 240);
+                      final nodeSize = state.nodeSizeFor(node);
                       return Rect.fromLTWH(
                         node.x,
                         node.y,
