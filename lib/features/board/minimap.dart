@@ -26,7 +26,7 @@ class MiniMap extends StatelessWidget {
     var bottom = double.negativeInfinity;
 
     for (final node in nodes) {
-      final nodeSize = state.nodeSizes[node.id] ?? const Size(180, 64);
+      final nodeSize = state.nodeSizeFor(node);
       left = math.min(left, node.x);
       top = math.min(top, node.y);
       right = math.max(right, node.x + nodeSize.width);
@@ -153,7 +153,7 @@ class _MiniMapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final node in nodes) {
-      final nodeSize = state.nodeSizes[node.id] ?? const Size(180, 64);
+      final nodeSize = state.nodeSizeFor(node);
       final topLeft = _worldToMap(Offset(node.x, node.y));
       final width =
           (nodeSize.width * mapScale).clamp(3.0, size.width).toDouble();
