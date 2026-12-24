@@ -7,20 +7,21 @@ class MiniMap extends StatelessWidget {
   final BoardState state;
   final TransformationController tc;
   final Offset origin;
+  final Size viewportSize;
   const MiniMap({
     super.key,
     required this.state,
     required this.tc,
     required this.origin,
+    required this.viewportSize,
   });
 
   void _jumpTo(BuildContext context, Offset local, double minX, double minY, double scale, double ox, double oy) {
     final worldX = minX + (local.dx - ox) / scale;
     final worldY = minY + (local.dy - oy) / scale;
-    final screen = MediaQuery.sizeOf(context);
     final viewScale = tc.value.getMaxScaleOnAxis().clamp(0.35, 1.8).toDouble();
-    final tx = screen.width / 2 - (worldX - origin.dx) * viewScale;
-    final ty = screen.height / 2 - (worldY - origin.dy) * viewScale;
+    final tx = viewportSize.width / 2 - (worldX - origin.dx) * viewScale;
+    final ty = viewportSize.height / 2 - (worldY - origin.dy) * viewScale;
     tc.value = Matrix4.identity()
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(viewScale, viewScale, 1, 1);
@@ -52,7 +53,7 @@ class MiniMap extends StatelessWidget {
     final drawH = contentH * scale;
     final ox = (mapW - drawW) / 2;
     final oy = (mapH - drawH) / 2;
-    final screenSize = MediaQuery.sizeOf(context);
+    final screenSize = viewportSize;
 
     return Tooltip(
       message: 'Мини-карта — клик для перехода',
