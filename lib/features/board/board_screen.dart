@@ -800,7 +800,13 @@ class _BoardScreenState extends State<BoardScreen> {
               Positioned.fill(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    _camera.setViewportSize(constraints.biggest);
+                    final viewportChanged =
+                        _camera.setViewportSize(constraints.biggest);
+                    if (viewportChanged) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _camera.refresh();
+                      });
+                    }
                     final visibleWorld = _camera.visibleWorldRect.inflate(
                       320 / _camera.scale,
                     );
@@ -835,6 +841,7 @@ class _BoardScreenState extends State<BoardScreen> {
                             children: [
                               for (final node in nodes)
                                 Positioned(
+                                  key: ValueKey(node.id),
                                   left: _camera
                                       .worldToScreen(Offset(node.x, node.y))
                                       .dx,
