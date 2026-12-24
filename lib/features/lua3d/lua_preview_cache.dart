@@ -1,17 +1,14 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
+import '../../core/app_storage.dart';
 import 'lua_evaluator.dart';
 import 'lua_renderer.dart';
 import 'lua_scene.dart';
 
 class LuaPreviewCache {
-  static Future<Directory> _dir() async {
-    final tmp = await getTemporaryDirectory();
-    final dir = Directory('${tmp.path}${Platform.pathSeparator}lua_previews');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    return dir;
+  static Future<Directory> _dir() {
+    return AppStorage.cacheDirectory('lua_previews');
   }
 
   static Future<File> fileFor(String nodeId) async {
