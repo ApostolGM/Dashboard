@@ -62,7 +62,7 @@ class MiniMap extends StatelessWidget {
     final mapScale = math.min(
       (mapWidth - padding * 2) / bounds.width,
       (mapHeight - padding * 2) / bounds.height,
-    );
+    ).toDouble();
     final drawnWidth = bounds.width * mapScale;
     final drawnHeight = bounds.height * mapScale;
     final offsetX = (mapWidth - drawnWidth) / 2;
@@ -155,8 +155,10 @@ class _MiniMapPainter extends CustomPainter {
     for (final node in nodes) {
       final nodeSize = state.nodeSizes[node.id] ?? const Size(180, 64);
       final topLeft = _worldToMap(Offset(node.x, node.y));
-      final width = (nodeSize.width * mapScale).clamp(3.0, size.width);
-      final height = (nodeSize.height * mapScale).clamp(2.0, size.height);
+      final width =
+          (nodeSize.width * mapScale).clamp(3.0, size.width).toDouble();
+      final height =
+          (nodeSize.height * mapScale).clamp(2.0, size.height).toDouble();
       final definition =
           state.theme.getType(node.type) ?? state.theme.fallbackType;
       final color =
