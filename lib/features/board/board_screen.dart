@@ -151,10 +151,7 @@ class _BoardScreenState extends State<BoardScreen> {
 
   void _centerOnContent() {
     if (_centered) return;
-    if (state.viewMode != BoardViewMode.board) {
-      _centered = true;
-      return;
-    }
+    if (state.viewMode != BoardViewMode.board) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _centered) return;
       if (_camera.viewportSize.isEmpty) {
@@ -265,11 +262,14 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _toggleView() {
-    state.setViewMode(
-      state.viewMode == BoardViewMode.board
-          ? BoardViewMode.timeline
-          : BoardViewMode.board,
-    );
+    final nextMode = state.viewMode == BoardViewMode.board
+        ? BoardViewMode.timeline
+        : BoardViewMode.board;
+    state.setViewMode(nextMode);
+    if (nextMode == BoardViewMode.board) {
+      _centered = false;
+      _centerOnContent();
+    }
   }
 
   void _fitToContent() {
