@@ -1,46 +1,45 @@
 import 'package:flutter/material.dart';
+
 import '../../core/board_state.dart';
+import 'board_camera.dart';
 
 class EdgesPainter extends CustomPainter {
-  final BoardState state;
-  final TransformationController tc;
-  final Offset origin;
+  EdgesPainter({
+    required this.state,
+    required this.camera,
+  }) : super(repaint: Listenable.merge([state, camera]));
 
-  EdgesPainter({required this.state, required this.tc, required this.origin})
-      : super(repaint: Listenable.merge([state, tc]));
+  final BoardState state;
+  final BoardCamera camera;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final m = tc.value;
-    final scale = m.getMaxScaleOnAxis();
+    final scale = camera.scale;
     if (scale <= 0) return;
-    final t = m.getTranslation();
 
-    Offset toScreen(Offset w) => Offset(
-          (w.dx - origin.dx) * scale + t.x,
-          (w.dy - origin.dy) * scale + t.y,
-        );
-
-    final viewLeft = origin.dx - t.x / scale - 200;
-    final viewTop = origin.dy - t.y / scale - 200;
-    final viewRight = origin.dx + (size.width - t.x) / scale + 200;
-    final viewBottom = origin.dy + (size.height - t.y) / scale + 200;
-
+    final visible = camera.visibleWorldRect.inflate(200 / scale);
     final edges = state.visibleEdges;
+
     for (final edge in edges) {
       final from = state.getNode(edge.from);
       final to = state.getNode(edge.to);
-      if (from == null || to == null) continue;
-      if (from.id == to.id) continue;
+      if (from == null || to == null || from.id == to.id) continue;
 
-      final fs = state.nodeSizes[from.id] ?? const Size(140, 52);
-      final ts = state.nodeSizes[to.id] ?? const Size(140, 52);
-      final fCenter = Offset(from.x + fs.width / 2, from.y + fs.height / 2);
-      final tCenter = Offset(to.x + ts.width / 2, to.y + ts.height / 2);
-      if (fCenter.dx < viewLeft && tCenter.dx < viewLeft) continue;
-      if (fCenter.dx > viewRight && tCenter.dx > viewRight) continue;
-      if (fCenter.dy < viewTop && tCenter.dy < viewTop) continue;
-      if (fCenter.dy > viewBottom && tCenter.dy > viewBottom) continue;
+      final fromSize = state.nodeSizeFor(from);
+      final toSize = state.nodeSizeFor(to);
+      final fromCenter = Offset(
+        from.x + fromSize.width / 2,
+        from.y + fromSize.height / 2,
+      );
+      final toCenter = Offset(
+        to.x + toSize.width / 2,
+        to.y + toSize.height / 2,
+      );
+
+      if (!visible.contains(fromCenter) && !visible.contains(toCenter)) {
+        final edgeBounds = Rect.fromPoints(fromCenter, toCenter);
+        if (!edgeBounds.overlaps(visible)) continue;
+      }
 
       final fromDef = state.theme.getType(from.type) ?? state.theme.fallbackType;
       final toDef = state.theme.getType(to.type) ?? state.theme.fallbackType;
@@ -48,45 +47,56 @@ class EdgesPainter extends CustomPainter {
       final edgeColor = fromColor.withValues(alpha: 0.72);
       final arrowColor = fromColor.withValues(alpha: 0.95);
 
-      final delta = tCenter - fCenter;
-      final dist = delta.distance;
-      if (dist < 1) continue;
-      final dir = delta / dist;
-      final perp = Offset(-dir.dy, dir.dx);
+      final delta = toCenter - fromCenter;
+      final distance = delta.distance;
+      if (distance < 1) continue;
+      final direction = delta / distance;
+      final perpendicular = Offset(-direction.dy, direction.dx);
 
-      var start = _boundaryPoint(fCenter, fs, tCenter, fromDef.isCircle);
-      var end = _boundaryPoint(tCenter, ts, fCenter, toDef.isCircle);
+      var start = _boundaryPoint(fromCenter, fromSize, toCenter, fromDef.isCircle);
+      var end = _boundaryPoint(toCenter, toSize, fromCenter, toDef.isCircle);
 
-      final hasReverse = edges.any((e) => e.from == edge.to && e.to == edge.from);
+      final hasReverse = edges.any(
+        (candidate) =>
+            candidate.from == edge.to && candidate.to == edge.from,
+      );
       if (hasReverse) {
         final shift = edge.from.compareTo(edge.to) >= 0 ? 7.0 : -7.0;
-        start += perp * shift;
-        end += perp * shift;
+        start += perpendicular * shift;
+        end += perpendicular * shift;
       }
-      start += dir * 3;
-      end -= dir * 4;
+      start += direction * 3;
+      end -= direction * 4;
 
-      Offset c1, c2;
+      late final Offset control1;
+      late final Offset control2;
       if (delta.dx.abs() >= delta.dy.abs()) {
-        final off = (delta.dx.abs() * 0.5).clamp(30.0, 240.0).toDouble();
+        final offset = (delta.dx.abs() * 0.5).clamp(30.0, 240.0).toDouble();
         final sign = delta.dx >= 0 ? 1.0 : -1.0;
-        c1 = Offset(start.dx + off * sign, start.dy);
-        c2 = Offset(end.dx - off * sign, end.dy);
+        control1 = Offset(start.dx + offset * sign, start.dy);
+        control2 = Offset(end.dx - offset * sign, end.dy);
       } else {
-        final off = (delta.dy.abs() * 0.5).clamp(30.0, 240.0).toDouble();
+        final offset = (delta.dy.abs() * 0.5).clamp(30.0, 240.0).toDouble();
         final sign = delta.dy >= 0 ? 1.0 : -1.0;
-        c1 = Offset(start.dx, start.dy + off * sign);
-        c2 = Offset(end.dx, end.dy - off * sign);
+        control1 = Offset(start.dx, start.dy + offset * sign);
+        control2 = Offset(end.dx, end.dy - offset * sign);
       }
 
-      final sStart = toScreen(start);
-      final sEnd = toScreen(end);
-      final sC1 = toScreen(c1);
-      final sC2 = toScreen(c2);
+      final screenStart = camera.worldToScreen(start);
+      final screenEnd = camera.worldToScreen(end);
+      final screenControl1 = camera.worldToScreen(control1);
+      final screenControl2 = camera.worldToScreen(control2);
 
       final path = Path()
-        ..moveTo(sStart.dx, sStart.dy)
-        ..cubicTo(sC1.dx, sC1.dy, sC2.dx, sC2.dy, sEnd.dx, sEnd.dy);
+        ..moveTo(screenStart.dx, screenStart.dy)
+        ..cubicTo(
+          screenControl1.dx,
+          screenControl1.dy,
+          screenControl2.dx,
+          screenControl2.dy,
+          screenEnd.dx,
+          screenEnd.dy,
+        );
 
       canvas.drawPath(
         path,
@@ -98,101 +108,117 @@ class EdgesPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
 
-      final tangent = sEnd - sC2;
-      final tlen = tangent.distance;
-      final tdir = tlen < 1e-6 ? dir : tangent / tlen;
-      _drawObsidianArrow(canvas, sEnd, tdir, arrowColor, scale);
+      final tangent = screenEnd - screenControl2;
+      final length = tangent.distance;
+      final tangentDirection = length < 1e-6 ? direction : tangent / length;
+      _drawArrow(canvas, screenEnd, tangentDirection, arrowColor, scale);
     }
   }
 
-  Offset _dir(Offset a, Offset b) {
-    final d = b - a;
-    final len = d.distance;
-    return len < 1e-6 ? Offset.zero : d / len;
+  Offset _direction(Offset a, Offset b) {
+    final delta = b - a;
+    final length = delta.distance;
+    return length < 1e-6 ? Offset.zero : delta / length;
   }
 
-  Offset _boundaryPoint(Offset center, Size size, Offset toward, bool isCircle) {
-    final dir = _dir(center, toward);
-    if (dir == Offset.zero) return center;
-    if (isCircle) {
-      final r = size.shortestSide / 2;
-      return center + dir * r;
-    }
-    final hw = size.width / 2;
-    final hh = size.height / 2;
-    final tx = dir.dx.abs() > 1e-6 ? hw / dir.dx.abs() : double.infinity;
-    final ty = dir.dy.abs() > 1e-6 ? hh / dir.dy.abs() : double.infinity;
-    final t = tx < ty ? tx : ty;
-    return center + dir * t;
+  Offset _boundaryPoint(
+    Offset center,
+    Size size,
+    Offset toward,
+    bool isCircle,
+  ) {
+    final direction = _direction(center, toward);
+    if (direction == Offset.zero) return center;
+    if (isCircle) return center + direction * (size.shortestSide / 2);
+
+    final halfWidth = size.width / 2;
+    final halfHeight = size.height / 2;
+    final tx = direction.dx.abs() > 1e-6
+        ? halfWidth / direction.dx.abs()
+        : double.infinity;
+    final ty = direction.dy.abs() > 1e-6
+        ? halfHeight / direction.dy.abs()
+        : double.infinity;
+    return center + direction * (tx < ty ? tx : ty);
   }
 
-  void _drawObsidianArrow(Canvas canvas, Offset tip, Offset dir, Color color, double scale) {
-    final perp = Offset(-dir.dy, dir.dx);
-    final len = 12.0 * scale;
-    final halfW = 5.5 * scale;
+  void _drawArrow(
+    Canvas canvas,
+    Offset tip,
+    Offset direction,
+    Color color,
+    double scale,
+  ) {
+    final perpendicular = Offset(-direction.dy, direction.dx);
+    final length = 12.0 * scale;
+    final halfWidth = 5.5 * scale;
     final notch = 8.0 * scale;
-    final p1 = tip;
-    final p2 = tip - dir * len + perp * halfW;
-    final p3 = tip - dir * notch;
-    final p4 = tip - dir * len - perp * halfW;
     final path = Path()
-      ..moveTo(p1.dx, p1.dy)
-      ..lineTo(p2.dx, p2.dy)
-      ..lineTo(p3.dx, p3.dy)
-      ..lineTo(p4.dx, p4.dy)
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(
+        tip.dx - direction.dx * length + perpendicular.dx * halfWidth,
+        tip.dy - direction.dy * length + perpendicular.dy * halfWidth,
+      )
+      ..lineTo(
+        tip.dx - direction.dx * notch,
+        tip.dy - direction.dy * notch,
+      )
+      ..lineTo(
+        tip.dx - direction.dx * length - perpendicular.dx * halfWidth,
+        tip.dy - direction.dy * length - perpendicular.dy * halfWidth,
+      )
       ..close();
-    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.fill);
+    canvas.drawPath(path, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(covariant EdgesPainter old) => true;
+  bool shouldRepaint(covariant EdgesPainter oldDelegate) => true;
 }
 
 class GridPainter extends CustomPainter {
-  final TransformationController controller;
-  final Offset origin;
-  GridPainter({required this.controller, required this.origin})
-      : super(repaint: controller);
+  GridPainter({required this.camera}) : super(repaint: camera);
+
+  final BoardCamera camera;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final m = controller.value;
-    final scale = m.getMaxScaleOnAxis();
+    final scale = camera.scale;
     if (scale <= 0) return;
-    final t = m.getTranslation();
-    final tx = t.x;
-    final ty = t.y;
 
-    final left = origin.dx - tx / scale;
-    final top = origin.dy - ty / scale;
-    final right = origin.dx + (size.width - tx) / scale;
-    final bottom = origin.dy + (size.height - ty) / scale;
+    final visible = camera.visibleWorldRect;
+    double step = 64;
+    while (step * scale < 34 && step < 8192) {
+      step *= 2;
+    }
+    while (step * scale > 150 && step > 8) {
+      step /= 2;
+    }
 
-    double step = 64.0;
-    while (step * scale < 34 && step < 8192) { step *= 2; }
-    while (step * scale > 150 && step > 8) { step /= 2; }
-
-    final startX = (left / step).floorToDouble() * step;
-    final startY = (top / step).floorToDouble() * step;
-
+    final startX = (visible.left / step).floorToDouble() * step;
+    final startY = (visible.top / step).floorToDouble() * step;
     final dotPaint = Paint()..color = const Color(0xFF343844);
     final majorPaint = Paint()..color = const Color(0xFF4A505E);
 
-    final ix0 = (startX / step).round();
-    final iy0 = (startY / step).round();
-
-    int ix = ix0;
-    for (double wx = startX; wx <= right + step; wx += step, ix++) {
-      int iy = iy0;
-      for (double wy = startY; wy <= bottom + step; wy += step, iy++) {
-        final sx = (wx - origin.dx) * scale + tx;
-        final sy = (wy - origin.dy) * scale + ty;
-        if (sx < -4 || sx > size.width + 4 || sy < -4 || sy > size.height + 4) { continue; }
-        final isMajor = ix % 4 == 0 && iy % 4 == 0;
+    var row = (startY / step).round();
+    for (double worldY = startY;
+        worldY <= visible.bottom + step;
+        worldY += step, row++) {
+      var column = (startX / step).round();
+      for (double worldX = startX;
+          worldX <= visible.right + step;
+          worldX += step, column++) {
+        final screen = camera.worldToScreen(Offset(worldX, worldY));
+        if (screen.dx < -4 ||
+            screen.dx > size.width + 4 ||
+            screen.dy < -4 ||
+            screen.dy > size.height + 4) {
+          continue;
+        }
+        final major = column % 4 == 0 && row % 4 == 0;
         canvas.drawCircle(
-          Offset(sx, sy),
-          isMajor ? 2.0 : 1.3,
-          isMajor ? majorPaint : dotPaint,
+          screen,
+          major ? 2.0 : 1.3,
+          major ? majorPaint : dotPaint,
         );
       }
     }

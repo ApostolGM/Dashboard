@@ -1,84 +1,120 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import '../../core/board_state.dart';
 import '../../core/models.dart';
+import 'board_camera.dart';
 
 class MiniMap extends StatelessWidget {
-  final BoardState state;
-  final TransformationController tc;
-  final Offset origin;
-  final Size viewportSize;
   const MiniMap({
     super.key,
     required this.state,
-    required this.tc,
-    required this.origin,
-    required this.viewportSize,
+    required this.camera,
   });
 
-  void _jumpTo(BuildContext context, Offset local, double minX, double minY, double scale, double ox, double oy) {
-    final worldX = minX + (local.dx - ox) / scale;
-    final worldY = minY + (local.dy - oy) / scale;
-    final viewScale = tc.value.getMaxScaleOnAxis().clamp(0.35, 1.8).toDouble();
-    final tx = viewportSize.width / 2 - (worldX - origin.dx) * viewScale;
-    final ty = viewportSize.height / 2 - (worldY - origin.dy) * viewScale;
-    tc.value = Matrix4.identity()
-      ..translateByDouble(tx, ty, 0, 1)
-      ..scaleByDouble(viewScale, viewScale, 1, 1);
+  final BoardState state;
+  final BoardCamera camera;
+
+  static const double mapWidth = 168;
+  static const double mapHeight = 116;
+
+  Rect _contentBounds(List<BoardNode> nodes) {
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+
+    for (final node in nodes) {
+      final nodeSize = state.nodeSizeFor(node);
+      left = math.min(left, node.x);
+      top = math.min(top, node.y);
+      right = math.max(right, node.x + nodeSize.width);
+      bottom = math.max(bottom, node.y + nodeSize.height);
+    }
+
+    if (!left.isFinite) return Rect.zero;
+    if (right - left < 1) right = left + 1;
+    if (bottom - top < 1) bottom = top + 1;
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  Offset _mapToWorld(
+    Offset local,
+    Rect bounds,
+    double scale,
+    double offsetX,
+    double offsetY,
+  ) {
+    return Offset(
+      bounds.left + (local.dx - offsetX) / scale,
+      bounds.top + (local.dy - offsetY) / scale,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    const mapW = 168.0, mapH = 116.0;
     final nodes = state.visibleNodes;
     if (nodes.isEmpty) return const SizedBox.shrink();
 
-    final firstSize = state.nodeSizes[nodes.first.id] ?? const Size(180, 64);
-    double minX = nodes.first.x, minY = nodes.first.y;
-    double maxX = nodes.first.x + firstSize.width, maxY = nodes.first.y + firstSize.height;
+    final bounds = _contentBounds(nodes);
+    const padding = 10.0;
+    final mapScale = math.min(
+      (mapWidth - padding * 2) / bounds.width,
+      (mapHeight - padding * 2) / bounds.height,
+    ).toDouble();
+    final drawnWidth = bounds.width * mapScale;
+    final drawnHeight = bounds.height * mapScale;
+    final offsetX = (mapWidth - drawnWidth) / 2;
+    final offsetY = (mapHeight - drawnHeight) / 2;
 
-    for (final n in nodes) {
-      final s = state.nodeSizes[n.id] ?? const Size(180, 64);
-      if (n.x < minX) minX = n.x;
-      if (n.y < minY) minY = n.y;
-      if (n.x + s.width > maxX) maxX = n.x + s.width;
-      if (n.y + s.height > maxY) maxY = n.y + s.height;
+    void jump(Offset localPosition) {
+      camera.centerOn(
+        _mapToWorld(
+          localPosition,
+          bounds,
+          mapScale,
+          offsetX,
+          offsetY,
+        ),
+      );
     }
 
-    final contentW = (maxX - minX).clamp(1.0, 20000.0);
-    final contentH = (maxY - minY).clamp(1.0, 20000.0);
-    const pad = 10.0;
-    final scale = math.min((mapW - pad * 2) / contentW, (mapH - pad * 2) / contentH);
-    final drawW = contentW * scale;
-    final drawH = contentH * scale;
-    final ox = (mapW - drawW) / 2;
-    final oy = (mapH - drawH) / 2;
-    final screenSize = viewportSize;
-
     return Tooltip(
-      message: 'Мини-карта — клик для перехода',
+      message: 'Мини-карта — перетащи или нажми для перехода',
       waitDuration: const Duration(milliseconds: 500),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onPanDown: (d) => _jumpTo(context, d.localPosition, minX, minY, scale, ox, oy),
-        onPanUpdate: (d) => _jumpTo(context, d.localPosition, minX, minY, scale, ox, oy),
+        onTapDown: (details) => jump(details.localPosition),
+        onPanDown: (details) => jump(details.localPosition),
+        onPanUpdate: (details) => jump(details.localPosition),
         child: Container(
-          width: mapW, height: mapH,
+          width: mapWidth,
+          height: mapHeight,
           decoration: BoxDecoration(
             color: const Color(0xF2141519),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0xFF2D3139)),
-            boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 16, offset: Offset(0, 6))],
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black45,
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: CustomPaint(
-              size: const Size(mapW, mapH),
+              size: const Size(mapWidth, mapHeight),
               painter: _MiniMapPainter(
-                tc: tc, nodes: nodes, nodeSizes: state.nodeSizes, theme: state.theme,
-                minX: minX, minY: minY, scale: scale, ox: ox, oy: oy,
-                origin: origin,
-                mapW: mapW, mapH: mapH, screenSize: screenSize,
+                state: state,
+                camera: camera,
+                nodes: nodes,
+                bounds: bounds,
+                mapScale: mapScale,
+                offsetX: offsetX,
+                offsetY: offsetY,
               ),
             ),
           ),
@@ -89,59 +125,72 @@ class MiniMap extends StatelessWidget {
 }
 
 class _MiniMapPainter extends CustomPainter {
-  final TransformationController tc;
-  final List<BoardNode> nodes;
-  final Map<String, Size> nodeSizes;
-  final BoardTheme theme;
-  final double minX, minY, scale, ox, oy, mapW, mapH;
-  final Offset origin;
-  final Size screenSize;
-
   _MiniMapPainter({
-    required this.tc, required this.nodes, required this.nodeSizes, required this.theme,
-    required this.minX, required this.minY, required this.scale, required this.ox,
-    required this.oy, required this.mapW, required this.mapH,
-    required this.origin, required this.screenSize,
-  }) : super(repaint: tc);
+    required this.state,
+    required this.camera,
+    required this.nodes,
+    required this.bounds,
+    required this.mapScale,
+    required this.offsetX,
+    required this.offsetY,
+  }) : super(repaint: Listenable.merge([state, camera]));
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final n in nodes) {
-      final s = nodeSizes[n.id] ?? const Size(180, 64);
-      final x = ox + (n.x - minX) * scale;
-      final y = oy + (n.y - minY) * scale;
-      final w = (s.width * scale).clamp(3.0, mapW);
-      final h = (s.height * scale).clamp(2.0, mapH);
-      final def = theme.getType(n.type) ?? theme.fallbackType;
-      final c = n.color != null ? Color(n.color!) : def.color;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(2.5)),
-        Paint()..color = c.withValues(alpha: 0.82),
-      );
-    }
+  final BoardState state;
+  final BoardCamera camera;
+  final List<BoardNode> nodes;
+  final Rect bounds;
+  final double mapScale;
+  final double offsetX;
+  final double offsetY;
 
-    final m = tc.value;
-    final viewScale = m.getMaxScaleOnAxis();
-    if (viewScale <= 0) return;
-    final t = m.getTranslation();
-    final vxWorld = origin.dx - t.x / viewScale;
-    final vyWorld = origin.dy - t.y / viewScale;
-    final vwWorld = screenSize.width / viewScale;
-    final vhWorld = screenSize.height / viewScale;
-
-    final vx = ox + (vxWorld - minX) * scale;
-    final vy = oy + (vyWorld - minY) * scale;
-    final vw = vwWorld * scale;
-    final vh = vhWorld * scale;
-    final rect = Rect.fromLTWH(vx, vy, vw, vh);
-
-    canvas.drawRect(rect, Paint()..color = Colors.white.withValues(alpha: 0.05));
-    canvas.drawRect(rect, Paint()
-      ..color = Colors.white.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2);
+  Offset _worldToMap(Offset world) {
+    return Offset(
+      offsetX + (world.dx - bounds.left) * mapScale,
+      offsetY + (world.dy - bounds.top) * mapScale,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _MiniMapPainter old) => true;
+  void paint(Canvas canvas, Size size) {
+    for (final node in nodes) {
+      final nodeSize = state.nodeSizeFor(node);
+      final topLeft = _worldToMap(Offset(node.x, node.y));
+      final width =
+          (nodeSize.width * mapScale).clamp(3.0, size.width).toDouble();
+      final height =
+          (nodeSize.height * mapScale).clamp(2.0, size.height).toDouble();
+      final definition =
+          state.theme.getType(node.type) ?? state.theme.fallbackType;
+      final color =
+          node.color != null ? Color(node.color!) : definition.color;
+
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(topLeft.dx, topLeft.dy, width, height),
+          const Radius.circular(2.5),
+        ),
+        Paint()..color = color.withValues(alpha: 0.82),
+      );
+    }
+
+    final viewport = camera.visibleWorldRect;
+    final topLeft = _worldToMap(viewport.topLeft);
+    final bottomRight = _worldToMap(viewport.bottomRight);
+    final viewportRect = Rect.fromPoints(topLeft, bottomRight);
+
+    canvas.drawRect(
+      viewportRect,
+      Paint()..color = Colors.white.withValues(alpha: 0.05),
+    );
+    canvas.drawRect(
+      viewportRect,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniMapPainter oldDelegate) => true;
 }
