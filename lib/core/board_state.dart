@@ -183,9 +183,15 @@ class BoardState extends ChangeNotifier {
     if (!Platform.isWindows) return;
 
     try {
+      final marker = File(
+        '${destination.path}${Platform.pathSeparator}.legacy_storage_migrated',
+      );
+      if (await marker.exists()) return;
+
       final legacyRoot = await getApplicationDocumentsDirectory();
       if (legacyRoot.absolute.path.toLowerCase() ==
           destination.absolute.path.toLowerCase()) {
+        await marker.writeAsString(DateTime.now().toIso8601String());
         return;
       }
 
@@ -205,6 +211,8 @@ class BoardState extends ChangeNotifier {
         Directory('${legacyRoot.path}${Platform.pathSeparator}backups'),
         Directory('${destination.path}${Platform.pathSeparator}backups'),
       );
+
+      await marker.writeAsString(DateTime.now().toIso8601String());
     } catch (e) {
       debugPrint('legacy storage migration error: $e');
     }
