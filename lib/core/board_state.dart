@@ -134,6 +134,16 @@ class BoardState extends ChangeNotifier {
   List<BoardNode> get nodes => activeBoard?.nodes ?? const <BoardNode>[];
   List<BoardEdge> get edges => activeBoard?.edges ?? const <BoardEdge>[];
 
+  /// Returns measured node geometry, with a content-aware estimate before the
+  /// card has been laid out in the current viewport.
+  Size nodeSizeFor(BoardNode node) {
+    final measured = nodeSizes[node.id];
+    if (measured != null) return measured;
+    return previewPaths.containsKey(node.id)
+        ? const Size(250, 240)
+        : const Size(180, 64);
+  }
+
   Future<File> _settingsFile() async {
     final dir = await AppStorage.ensureRootDirectory();
     return File('${dir.path}/settings.json');
