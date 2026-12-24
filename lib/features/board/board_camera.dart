@@ -42,10 +42,14 @@ class BoardCamera extends ChangeNotifier {
   }
 
   /// Called from layout. It intentionally does not notify listeners.
-  void setViewportSize(Size size) {
-    if (size.isEmpty || size == _viewportSize) return;
+  bool setViewportSize(Size size) {
+    if (size.isEmpty || size == _viewportSize) return false;
     _viewportSize = size;
+    return true;
   }
+
+  /// Triggers dependent painters after a viewport resize.
+  void refresh() => notifyListeners();
 
   Offset worldToScreen(Offset world) {
     return viewportCenter + (world - _center) * _scale;
