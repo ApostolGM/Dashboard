@@ -42,6 +42,7 @@ class _BoardScreenState extends State<BoardScreen> {
   static const double _canvasChunk = 4096;
   SyncStatus _syncStatus = SyncStatus.idle;
   bool _centered = false;
+  bool _isDraggingNode = false;
   String? _dropTargetId;
   Set<String> _dragDescendants = {};
   Timer? _syncTimer;
@@ -90,8 +91,16 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _onState() {
-    _updateCanvasGeometry();
+    // Re-basing the scene while a node drag is in progress changes the
+    // transform underneath the active gesture and can make the camera jump.
+    if (!_isDraggingNode) _updateCanvasGeometry();
     setState(() {});
+  }
+
+  Size get _boardViewportSize {
+    final viewport = _boardViewportKey.currentContext?.findRenderObject();
+    if (viewport is RenderBox && viewport.hasSize) return viewport.size;
+    return MediaQuery.sizeOf(context);
   }
 
   /// Keep every visible node inside the actual RenderBox bounds used by
@@ -249,7 +258,7 @@ class _BoardScreenState extends State<BoardScreen> {
   void _centerOnContent() {
     if (_centered) return;
     final nodes = state.visibleNodes;
-    final size = MediaQuery.of(context).size;
+    final size = _boardViewportSize;
     if (nodes.isEmpty) {
       _tc.value = Matrix4.identity();
       _centered = true;
@@ -296,7 +305,7 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _centerOnNode(BoardNode n) {
-    final size = MediaQuery.of(context).size;
+    final size = _boardViewportSize;
     final s = state.nodeSizes[n.id];
     final w = s?.width ?? 180;
     final h = s?.height ?? 64;
@@ -331,6 +340,8 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _finishDrag(BoardNode n) {
+    _isDraggingNode = false;
+    _updateCanvasGeometry();
     final targetId = _dropTargetId;
     _dropTargetId = null;
     _dragDescendants = {};
@@ -706,6 +717,7 @@ class _BoardScreenState extends State<BoardScreen> {
         onPanStart: state.linkMode
             ? null
             : (_) {
+                _isDraggingNode = true;
                 _dragDescendants =
                     state.descendantsOf(n.id).map((e) => e.id).toSet();
               },
@@ -717,6 +729,8 @@ class _BoardScreenState extends State<BoardScreen> {
               },
         onPanEnd: state.linkMode ? null : (_) => _finishDrag(n),
         onPanCancel: () {
+          _isDraggingNode = false;
+          _updateCanvasGeometry();
           if (_dropTargetId != null) {
             setState(() => _dropTargetId = null);
           }
@@ -898,7 +912,12 @@ class _BoardScreenState extends State<BoardScreen> {
               Positioned(
                 right: 16,
                 bottom: 16 + bottomPad,
-                child: MiniMap(state: state, tc: _tc, origin: _canvasOrigin),
+                child: MiniMap(
+                  state: state,
+                  tc: _tc,
+                  origin: _canvasOrigin,
+                  viewportSize: _boardViewportSize,
+                ),
               ),
 
             Positioned(
