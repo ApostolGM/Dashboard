@@ -47,6 +47,7 @@ class _BoardScreenState extends State<BoardScreen> {
   bool _centered = false;
   String? _dropTargetId;
   Set<String> _dragDescendants = {};
+  Set<String> _draggingNodeIds = {};
   Offset _lastNodeDragWorld = Offset.zero;
   Timer? _syncTimer;
 
@@ -288,6 +289,7 @@ class _BoardScreenState extends State<BoardScreen> {
   void _startNodeDrag(BoardNode node, Offset globalPosition) {
     _dragDescendants =
         state.descendantsOf(node.id).map((child) => child.id).toSet();
+    _draggingNodeIds = {node.id, ..._dragDescendants};
     _lastNodeDragWorld = _globalToWorld(globalPosition);
   }
 
@@ -325,6 +327,7 @@ class _BoardScreenState extends State<BoardScreen> {
     final targetId = _dropTargetId;
     _dropTargetId = null;
     _dragDescendants = {};
+    _draggingNodeIds = {};
     if (targetId != null && targetId != n.id && targetId != n.groupId) {
       state.setGroup(n.id, targetId);
     } else {
@@ -696,10 +699,11 @@ class _BoardScreenState extends State<BoardScreen> {
             : (details) => _updateNodeDrag(n, details.globalPosition),
         onPanEnd: state.linkMode ? null : (_) => _finishDrag(n),
         onPanCancel: () {
-          if (_dropTargetId != null) {
-            setState(() => _dropTargetId = null);
-          }
-          _dragDescendants = {};
+          setState(() {
+            _dropTargetId = null;
+            _dragDescendants = {};
+            _draggingNodeIds = {};
+          });
         },
         onTap: state.linkMode ? () => state.selectForLink(n.id) : () {},
         onDoubleTap:
@@ -838,6 +842,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         320 / _camera.scale,
                       );
                       final nodes = state.visibleNodes.where((node) {
+                        if (_draggingNodeIds.contains(node.id)) return true;
                         final nodeSize = state.nodeSizeFor(node);
                         return Rect.fromLTWH(
                           node.x,
