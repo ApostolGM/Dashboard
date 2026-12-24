@@ -40,6 +40,9 @@ class _BoardScreenState extends State<BoardScreen> {
   final GlobalKey _boardViewportKey = GlobalKey();
   Offset _gestureAnchorWorld = Offset.zero;
   double _gestureStartScale = 1.0;
+  Offset _trackpadStartPosition = Offset.zero;
+  Offset _trackpadAnchorWorld = Offset.zero;
+  double _trackpadStartScale = 1.0;
   SyncStatus _syncStatus = SyncStatus.idle;
   bool _centered = false;
   String? _dropTargetId;
@@ -127,6 +130,21 @@ class _BoardScreenState extends State<BoardScreen> {
     if (event is! PointerScrollEvent) return;
     final factor = math.exp(-event.scrollDelta.dy * 0.0015);
     _camera.zoomAt(event.localPosition, factor);
+  }
+
+  void _onViewportPanZoomStart(PointerPanZoomStartEvent event) {
+    _trackpadStartPosition = event.localPosition;
+    _trackpadAnchorWorld = _camera.screenToWorld(event.localPosition);
+    _trackpadStartScale = _camera.scale;
+  }
+
+  void _onViewportPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    _camera.updateGesture(
+      anchorWorld: _trackpadAnchorWorld,
+      focalScreenPoint: _trackpadStartPosition + event.localPan,
+      initialScale: _trackpadStartScale,
+      gestureScale: event.scale,
+    );
   }
 
   void _centerOnContent() {
@@ -824,6 +842,8 @@ class _BoardScreenState extends State<BoardScreen> {
                     return Listener(
                       key: _boardViewportKey,
                       onPointerSignal: _onViewportPointerSignal,
+                      onPointerPanZoomStart: _onViewportPanZoomStart,
+                      onPointerPanZoomUpdate: _onViewportPanZoomUpdate,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
