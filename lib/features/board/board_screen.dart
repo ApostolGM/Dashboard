@@ -47,6 +47,7 @@ class _BoardScreenState extends State<BoardScreen> {
   bool _centered = false;
   String? _dropTargetId;
   Set<String> _dragDescendants = {};
+  Offset _lastNodeDragWorld = Offset.zero;
   Timer? _syncTimer;
 
   static bool _splashShownThisSession = false;
@@ -282,6 +283,22 @@ class _BoardScreenState extends State<BoardScreen> {
         n.y + nodeSize.height / 2,
       ),
     );
+  }
+
+  void _startNodeDrag(BoardNode node, Offset globalPosition) {
+    _dragDescendants =
+        state.descendantsOf(node.id).map((child) => child.id).toSet();
+    _lastNodeDragWorld = _globalToWorld(globalPosition);
+  }
+
+  void _updateNodeDrag(BoardNode node, Offset globalPosition) {
+    final currentWorld = _globalToWorld(globalPosition);
+    final delta = currentWorld - _lastNodeDragWorld;
+    if (delta != Offset.zero) {
+      state.moveNodeWithChildren(node.id, delta.dx, delta.dy);
+    }
+    _lastNodeDragWorld = currentWorld;
+    _updateDropTarget(node, globalPosition);
   }
 
   void _updateDropTarget(BoardNode dragged, Offset globalPos) {
@@ -673,20 +690,10 @@ class _BoardScreenState extends State<BoardScreen> {
       child: GestureDetector(
         onPanStart: state.linkMode
             ? null
-            : (_) {
-                _dragDescendants =
-                    state.descendantsOf(n.id).map((e) => e.id).toSet();
-              },
+            : (details) => _startNodeDrag(n, details.globalPosition),
         onPanUpdate: state.linkMode
             ? null
-            : (d) {
-                state.moveNodeWithChildren(
-                  n.id,
-                  d.delta.dx / _camera.scale,
-                  d.delta.dy / _camera.scale,
-                );
-                _updateDropTarget(n, d.globalPosition);
-              },
+            : (details) => _updateNodeDrag(n, details.globalPosition),
         onPanEnd: state.linkMode ? null : (_) => _finishDrag(n),
         onPanCancel: () {
           if (_dropTargetId != null) {
