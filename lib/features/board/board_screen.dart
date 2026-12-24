@@ -889,7 +889,14 @@ class _BoardScreenState extends State<BoardScreen> {
                                     top: _camera
                                         .worldToScreen(Offset(node.x, node.y))
                                         .dy,
-                                    child: _buildNode(node),
+                                    child: OverflowBox(
+                                      alignment: Alignment.topLeft,
+                                      minWidth: 0,
+                                      maxWidth: double.infinity,
+                                      minHeight: 0,
+                                      maxHeight: double.infinity,
+                                      child: _buildNode(node),
+                                    ),
                                   ),
                               ],
                             ),
