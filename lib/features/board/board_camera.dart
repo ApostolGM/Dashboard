@@ -9,11 +9,13 @@ import 'package:flutter/widgets.dart';
 /// factor. It deliberately has no finite scene size or rebasing origin.
 class BoardCamera extends ChangeNotifier {
   BoardCamera({
-    this.minScale = 0.1,
-    this.maxScale = 3.0,
+    double minScale = 0.1,
+    double maxScale = 3.0,
     double initialScale = 1.0,
     Offset initialCenter = Offset.zero,
-  })  : _scale = initialScale.clamp(minScale, maxScale).toDouble(),
+  })  : minScale = minScale,
+        maxScale = maxScale,
+        _scale = initialScale.clamp(minScale, maxScale).toDouble(),
         _center = initialCenter;
 
   final double minScale;
