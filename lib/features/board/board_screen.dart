@@ -288,8 +288,6 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _finishDrag(BoardNode n) {
-    _isDraggingNode = false;
-    _updateCanvasGeometry();
     final targetId = _dropTargetId;
     _dropTargetId = null;
     _dragDescendants = {};
@@ -378,7 +376,6 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   Future<void> _pickTypeAndAdd() async {
-    final size = MediaQuery.of(context).size;
     final types = state.theme.types;
     final chosen = await showModalBottomSheet<String>(
       context: context,
