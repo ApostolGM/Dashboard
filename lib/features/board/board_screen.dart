@@ -99,7 +99,6 @@ class _BoardScreenState extends State<BoardScreen> {
       _camera.viewportCenter.dx - _camera.center.dx * _camera.scale,
       _camera.viewportCenter.dy - _camera.center.dy * _camera.scale,
     );
-    if (mounted) setState(() {});
   }
 
   Offset _globalToWorld(Offset globalPosition) {
@@ -798,8 +797,10 @@ class _BoardScreenState extends State<BoardScreen> {
                 ),
               ),
               Positioned.fill(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
+                child: AnimatedBuilder(
+                  animation: _camera,
+                  builder: (context, _) => LayoutBuilder(
+                    builder: (context, constraints) {
                     final viewportChanged =
                         _camera.setViewportSize(constraints.biggest);
                     if (viewportChanged) {
@@ -855,7 +856,8 @@ class _BoardScreenState extends State<BoardScreen> {
                         ),
                       ),
                     );
-                  },
+                    },
+                  ),
                 ),
               ),
             ] else
