@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -16,6 +17,7 @@ import '../splash/splash_screen.dart';
 import '../splash/splash_sound.dart';
 import '../sync/sync_ui.dart';
 import '../timeline/timeline_view.dart';
+import 'board_camera.dart';
 import 'board_dialogs.dart';
 import 'board_painters.dart';
 import 'breadcrumbs.dart';
@@ -34,15 +36,12 @@ class BoardScreen extends StatefulWidget {
 
 class _BoardScreenState extends State<BoardScreen> {
   final BoardState state = BoardState();
-  final TransformationController _tc = TransformationController();
+  final BoardCamera _camera = BoardCamera();
   final GlobalKey _boardViewportKey = GlobalKey();
-  Offset _canvasOrigin = Offset.zero;
-  Size _canvasSize = const Size(20000, 20000);
-  static const double _canvasPadding = 2048;
-  static const double _canvasChunk = 4096;
+  Offset _gestureAnchorWorld = Offset.zero;
+  double _gestureStartScale = 1.0;
   SyncStatus _syncStatus = SyncStatus.idle;
   bool _centered = false;
-  bool _isDraggingNode = false;
   String? _dropTargetId;
   Set<String> _dragDescendants = {};
   Timer? _syncTimer;
@@ -79,7 +78,7 @@ class _BoardScreenState extends State<BoardScreen> {
       _centerOnContent();
       _maybeShowIntro();
     });
-    _tc.addListener(_onTc);
+    _camera.addListener(_onCamera);
 
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -91,78 +90,69 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _onState() {
-    // Re-basing the scene while a node drag is in progress changes the
-    // transform underneath the active gesture and can make the camera jump.
-    if (!_isDraggingNode) _updateCanvasGeometry();
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
-  Size get _boardViewportSize {
-    final viewport = _boardViewportKey.currentContext?.findRenderObject();
-    if (viewport is RenderBox && viewport.hasSize) return viewport.size;
-    return MediaQuery.sizeOf(context);
-  }
-
-  /// Keep every visible node inside the actual RenderBox bounds used by
-  /// InteractiveViewer hit testing. Stored node coordinates remain in world
-  /// space; only their position inside the finite scene is offset.
-  void _updateCanvasGeometry() {
-    var minX = 0.0;
-    var minY = 0.0;
-    var maxX = 20000.0;
-    var maxY = 20000.0;
-
-    for (final node in state.visibleNodes) {
-      final nodeSize = state.nodeSizes[node.id] ?? const Size(250, 240);
-      minX = math.min(minX, node.x);
-      minY = math.min(minY, node.y);
-      maxX = math.max(maxX, node.x + nodeSize.width);
-      maxY = math.max(maxY, node.y + nodeSize.height);
-    }
-
-    minX = ((minX - _canvasPadding) / _canvasChunk).floor() * _canvasChunk;
-    minY = ((minY - _canvasPadding) / _canvasChunk).floor() * _canvasChunk;
-    maxX = ((maxX + _canvasPadding) / _canvasChunk).ceil() * _canvasChunk;
-    maxY = ((maxY + _canvasPadding) / _canvasChunk).ceil() * _canvasChunk;
-
-    final nextOrigin = Offset(minX, minY);
-    final nextSize = Size(maxX - minX, maxY - minY);
-    if (nextOrigin == _canvasOrigin && nextSize == _canvasSize) return;
-
-    final previousOrigin = _canvasOrigin;
-    _canvasOrigin = nextOrigin;
-    _canvasSize = nextSize;
-
-    // Preserve screen positions when the local scene origin changes.
-    final scale = _tc.value.getMaxScaleOnAxis();
-    final translation = _tc.value.getTranslation();
-    _tc.value = Matrix4.identity()
-      ..translateByDouble(
-        translation.x + (nextOrigin.dx - previousOrigin.dx) * scale,
-        translation.y + (nextOrigin.dy - previousOrigin.dy) * scale,
-        0,
-        1,
-      )
-      ..scaleByDouble(scale, scale, 1, 1);
+  void _onCamera() {
+    state.scale = _camera.scale;
+    state.pan = Offset(
+      _camera.viewportCenter.dx - _camera.center.dx * _camera.scale,
+      _camera.viewportCenter.dy - _camera.center.dy * _camera.scale,
+    );
+    if (mounted) setState(() {});
   }
 
   Offset _globalToWorld(Offset globalPosition) {
     final viewport = _boardViewportKey.currentContext?.findRenderObject();
-    if (viewport is RenderBox) {
-      return _tc.toScene(viewport.globalToLocal(globalPosition)) + _canvasOrigin;
+    if (viewport is RenderBox && viewport.hasSize) {
+      return _camera.screenToWorld(viewport.globalToLocal(globalPosition));
     }
-    return MatrixUtils.transformPoint(
-          Matrix4.inverted(_tc.value),
-          globalPosition,
-        ) +
-        _canvasOrigin;
+    return _camera.center;
   }
 
-  void _onTc() {
-    final m = _tc.value;
-    state.scale = m.getMaxScaleOnAxis();
-    final t = m.getTranslation();
-    state.pan = Offset(t.x, t.y);
+  void _onViewportScaleStart(ScaleStartDetails details) {
+    _gestureAnchorWorld = _camera.screenToWorld(details.localFocalPoint);
+    _gestureStartScale = _camera.scale;
+  }
+
+  void _onViewportScaleUpdate(ScaleUpdateDetails details) {
+    _camera.updateGesture(
+      anchorWorld: _gestureAnchorWorld,
+      focalScreenPoint: details.localFocalPoint,
+      initialScale: _gestureStartScale,
+      gestureScale: details.scale,
+    );
+  }
+
+  void _onViewportPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final factor = math.exp(-event.scrollDelta.dy * 0.0015);
+    _camera.zoomAt(event.localPosition, factor);
+  }
+
+  void _centerOnContent() {
+    if (_centered) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _centered) return;
+      final nodes = state.visibleNodes;
+      if (nodes.isEmpty) {
+        _camera.reset();
+      } else {
+        var left = double.infinity;
+        var top = double.infinity;
+        var right = double.negativeInfinity;
+        var bottom = double.negativeInfinity;
+        for (final node in nodes) {
+          final nodeSize = state.nodeSizes[node.id] ?? const Size(250, 240);
+          left = math.min(left, node.x);
+          top = math.min(top, node.y);
+          right = math.max(right, node.x + nodeSize.width);
+          bottom = math.max(bottom, node.y + nodeSize.height);
+        }
+        _camera.fitBounds(Rect.fromLTRB(left, top, right, bottom));
+      }
+      _centered = true;
+    });
   }
 
   @override
@@ -170,8 +160,8 @@ class _BoardScreenState extends State<BoardScreen> {
     _syncTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     state.removeListener(_onState);
-    _tc.removeListener(_onTc);
-    _tc.dispose();
+    _camera.removeListener(_onCamera);
+    _camera.dispose();
     super.dispose();
   }
 
@@ -255,43 +245,6 @@ class _BoardScreenState extends State<BoardScreen> {
     );
   }
 
-  void _centerOnContent() {
-    if (_centered) return;
-    final nodes = state.visibleNodes;
-    final size = _boardViewportSize;
-    if (nodes.isEmpty) {
-      _tc.value = Matrix4.identity();
-      _centered = true;
-      return;
-    }
-    double minX = nodes.first.x, minY = nodes.first.y;
-    double maxX = nodes.first.x + 240, maxY = nodes.first.y + 90;
-    for (final n in nodes) {
-      final s = state.nodeSizes[n.id];
-      final w = s?.width ?? 180;
-      final h = s?.height ?? 64;
-      if (n.x < minX) minX = n.x;
-      if (n.y < minY) minY = n.y;
-      if (n.x + w > maxX) maxX = n.x + w;
-      if (n.y + h > maxY) maxY = n.y + h;
-    }
-    final contentW = maxX - minX;
-    final contentH = maxY - minY;
-    const padding = 130.0;
-    final scale = math
-        .min((size.width - padding * 2) / contentW,
-            (size.height - padding * 2) / contentH)
-        .clamp(0.1, 1.5);
-    final cx = (minX + maxX) / 2;
-    final cy = (minY + maxY) / 2;
-    final tx = size.width / 2 - (cx - _canvasOrigin.dx) * scale;
-    final ty = size.height / 2 - (cy - _canvasOrigin.dy) * scale;
-    _tc.value = Matrix4.identity()
-      ..translateByDouble(tx, ty, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
-    _centered = true;
-  }
-
   void _fitToContent() {
     if (state.viewMode != BoardViewMode.board) return;
     _centered = false;
@@ -305,18 +258,13 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   void _centerOnNode(BoardNode n) {
-    final size = _boardViewportSize;
-    final s = state.nodeSizes[n.id];
-    final w = s?.width ?? 180;
-    final h = s?.height ?? 64;
-    final cx = n.x + w / 2;
-    final cy = n.y + h / 2;
-    const scale = 1.0;
-    final tx = size.width / 2 - (cx - _canvasOrigin.dx) * scale;
-    final ty = size.height / 2 - (cy - _canvasOrigin.dy) * scale;
-    _tc.value = Matrix4.identity()
-      ..translateByDouble(tx, ty, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
+    final nodeSize = state.nodeSizes[n.id] ?? const Size(180, 64);
+    _camera.centerOn(
+      Offset(
+        n.x + nodeSize.width / 2,
+        n.y + nodeSize.height / 2,
+      ),
+    );
   }
 
   void _updateDropTarget(BoardNode dragged, Offset globalPos) {
@@ -478,12 +426,7 @@ class _BoardScreenState extends State<BoardScreen> {
       ),
     );
     if (chosen == null || !mounted) return;
-    final viewport = _boardViewportKey.currentContext?.findRenderObject();
-    final viewportSize = viewport is RenderBox ? viewport.size : size;
-    final center = _tc.toScene(
-          Offset(viewportSize.width / 2, viewportSize.height / 2),
-        ) +
-        _canvasOrigin;
+    final center = _camera.center;
     final cx = center.dx;
     final cy = center.dy;
     state.addNode(
@@ -717,20 +660,21 @@ class _BoardScreenState extends State<BoardScreen> {
         onPanStart: state.linkMode
             ? null
             : (_) {
-                _isDraggingNode = true;
                 _dragDescendants =
                     state.descendantsOf(n.id).map((e) => e.id).toSet();
               },
         onPanUpdate: state.linkMode
             ? null
             : (d) {
-                state.moveNodeWithChildren(n.id, d.delta.dx, d.delta.dy);
+                state.moveNodeWithChildren(
+                  n.id,
+                  d.delta.dx / _camera.scale,
+                  d.delta.dy / _camera.scale,
+                );
                 _updateDropTarget(n, d.globalPosition);
               },
         onPanEnd: state.linkMode ? null : (_) => _finishDrag(n),
         onPanCancel: () {
-          _isDraggingNode = false;
-          _updateCanvasGeometry();
           if (_dropTargetId != null) {
             setState(() => _dropTargetId = null);
           }
@@ -842,60 +786,76 @@ class _BoardScreenState extends State<BoardScreen> {
               Positioned.fill(
                 child: IgnorePointer(
                   child: CustomPaint(
-                    painter: GridPainter(controller: _tc, origin: _canvasOrigin),
+                    painter: GridPainter(camera: _camera),
                   ),
                 ),
               ),
               Positioned.fill(
-                child: InteractiveViewer(
-                  key: _boardViewportKey,
-                  transformationController: _tc,
-                  constrained: false,
-                  minScale: 0.1,
-                  maxScale: 3.0,
-                  boundaryMargin: const EdgeInsets.all(100000),
-                  clipBehavior: Clip.none,
-                  child: SizedBox(
-                    width: _canvasSize.width,
-                    height: _canvasSize.height,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (state.linkMode) {
-                          state.toggleLinkMode();
-                        } else if (state.selectedNodeId != null) {
-                          state.clearSelection();
-                        }
-                      },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          for (final n in state.visibleNodes)
-                            Positioned(
-                              left: n.x - _canvasOrigin.dx,
-                              top: n.y - _canvasOrigin.dy,
-                              child: _buildNode(n),
-                            ),
-                        ],
-                      ),
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: EdgesPainter(
+                      state: state,
+                      camera: _camera,
                     ),
                   ),
                 ),
               ),
-            ] else
-              Positioned.fill(child: TimelineView(state: state)),
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _camera.setViewportSize(constraints.biggest);
+                    final visibleWorld = _camera.visibleWorldRect.inflate(
+                      320 / _camera.scale,
+                    );
+                    final nodes = state.visibleNodes.where((node) {
+                      final nodeSize =
+                          state.nodeSizes[node.id] ?? const Size(250, 240);
+                      return Rect.fromLTWH(
+                        node.x,
+                        node.y,
+                        nodeSize.width,
+                        nodeSize.height,
+                      ).overlaps(visibleWorld);
+                    });
 
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: EdgesPainter(
-                    state: state,
-                    tc: _tc,
-                    origin: _canvasOrigin,
-                  ),
+                    return Listener(
+                      key: _boardViewportKey,
+                      onPointerSignal: _onViewportPointerSignal,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (state.linkMode) {
+                            state.toggleLinkMode();
+                          } else if (state.selectedNodeId != null) {
+                            state.clearSelection();
+                          }
+                        },
+                        onScaleStart: _onViewportScaleStart,
+                        onScaleUpdate: _onViewportScaleUpdate,
+                        child: SizedBox.expand(
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              for (final node in nodes)
+                                Positioned(
+                                  left: _camera
+                                      .worldToScreen(Offset(node.x, node.y))
+                                      .dx,
+                                  top: _camera
+                                      .worldToScreen(Offset(node.x, node.y))
+                                      .dy,
+                                  child: _buildNode(node),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
-            ),
+            ] else
+              Positioned.fill(child: TimelineView(state: state)),
             Positioned(left: 14, top: 14, child: _boardChip()),
 
             if (!isTimeline && !state.linkMode && state.selectedNodeId != null)
@@ -914,9 +874,7 @@ class _BoardScreenState extends State<BoardScreen> {
                 bottom: 16 + bottomPad,
                 child: MiniMap(
                   state: state,
-                  tc: _tc,
-                  origin: _canvasOrigin,
-                  viewportSize: _boardViewportSize,
+                  camera: _camera,
                 ),
               ),
 
