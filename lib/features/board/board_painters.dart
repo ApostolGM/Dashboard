@@ -25,8 +25,8 @@ class EdgesPainter extends CustomPainter {
       final to = state.getNode(edge.to);
       if (from == null || to == null || from.id == to.id) continue;
 
-      final fromSize = state.nodeSizes[from.id] ?? const Size(180, 64);
-      final toSize = state.nodeSizes[to.id] ?? const Size(180, 64);
+      final fromSize = state.nodeSizeFor(from);
+      final toSize = state.nodeSizeFor(to);
       final fromCenter = Offset(
         from.x + fromSize.width / 2,
         from.y + fromSize.height / 2,
