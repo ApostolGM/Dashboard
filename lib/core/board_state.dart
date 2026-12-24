@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'app_storage.dart';
 import '../features/sync/sync_server.dart';
 import '../features/lua3d/lua_preview_cache.dart';
 import 'hotkeys.dart';
@@ -134,21 +135,88 @@ class BoardState extends ChangeNotifier {
   List<BoardEdge> get edges => activeBoard?.edges ?? const <BoardEdge>[];
 
   Future<File> _settingsFile() async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = await AppStorage.ensureRootDirectory();
     return File('${dir.path}/settings.json');
   }
 
   Future<Directory> _boardsDir() async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = await AppStorage.ensureRootDirectory();
     return Directory('${dir.path}/boards');
   }
 
   Future<Directory> _backupDir() async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = await AppStorage.ensureRootDirectory();
     return Directory('${dir.path}/backups');
   }
 
-  Future<Directory> getDataDir() => getApplicationDocumentsDirectory();
+  Future<Directory> getDataDir() => AppStorage.ensureRootDirectory();
+
+  Future<void> _copyLegacyFileIfMissing(
+    File source,
+    File destination,
+  ) async {
+    if (!await source.exists() || await destination.exists()) return;
+    await destination.parent.create(recursive: true);
+    await source.copy(destination.path);
+  }
+
+  Future<void> _copyLegacyDirectory(
+    Directory source,
+    Directory destination,
+  ) async {
+    if (!await source.exists()) return;
+    await destination.create(recursive: true);
+    await for (final entity in source.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final segments = entity.uri.pathSegments;
+      if (segments.isEmpty) continue;
+      final name = segments.last;
+      if (name.isEmpty) continue;
+      await _copyLegacyFileIfMissing(
+        entity,
+        File('${destination.path}${Platform.pathSeparator}$name'),
+      );
+    }
+  }
+
+  Future<void> _migrateLegacyWindowsData(Directory destination) async {
+    if (!Platform.isWindows) return;
+
+    try {
+      final marker = File(
+        '${destination.path}${Platform.pathSeparator}.legacy_storage_migrated',
+      );
+      if (await marker.exists()) return;
+
+      final legacyRoot = await getApplicationDocumentsDirectory();
+      if (legacyRoot.absolute.path.toLowerCase() ==
+          destination.absolute.path.toLowerCase()) {
+        await marker.writeAsString(DateTime.now().toIso8601String());
+        return;
+      }
+
+      await _copyLegacyFileIfMissing(
+        File('${legacyRoot.path}${Platform.pathSeparator}settings.json'),
+        File('${destination.path}${Platform.pathSeparator}settings.json'),
+      );
+      await _copyLegacyFileIfMissing(
+        File('${legacyRoot.path}${Platform.pathSeparator}board.json'),
+        File('${destination.path}${Platform.pathSeparator}board.json'),
+      );
+      await _copyLegacyDirectory(
+        Directory('${legacyRoot.path}${Platform.pathSeparator}boards'),
+        Directory('${destination.path}${Platform.pathSeparator}boards'),
+      );
+      await _copyLegacyDirectory(
+        Directory('${legacyRoot.path}${Platform.pathSeparator}backups'),
+        Directory('${destination.path}${Platform.pathSeparator}backups'),
+      );
+
+      await marker.writeAsString(DateTime.now().toIso8601String());
+    } catch (e) {
+      debugPrint('legacy storage migration error: $e');
+    }
+  }
 
   int _now() => DateTime.now().millisecondsSinceEpoch;
 
@@ -169,7 +237,8 @@ class BoardState extends ChangeNotifier {
 
   Future<void> load() async {
     try {
-      final dir = await getApplicationDocumentsDirectory();
+      final dir = await AppStorage.ensureRootDirectory();
+      await _migrateLegacyWindowsData(dir);
       final boardsDir = Directory('${dir.path}/boards');
       await boardsDir.create(recursive: true);
 
