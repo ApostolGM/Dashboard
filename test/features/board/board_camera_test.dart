@@ -69,7 +69,8 @@ void main() {
     final screenCenter = camera.worldToScreen(bounds.center);
     expect(screenCenter.dx, closeTo(camera.viewportCenter.dx, 1e-8));
     expect(screenCenter.dy, closeTo(camera.viewportCenter.dy, 1e-8));
-    expect(camera.scale, inInclusiveRange(0.1, 1.5));
+    expect(camera.scale, greaterThanOrEqualTo(0.1));
+    expect(camera.scale, lessThanOrEqualTo(1.5));
   });
 
   test('viewport resize preserves the world point at the camera center', () {
